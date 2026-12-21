@@ -4,6 +4,7 @@ from .renewal_layout import fingerprint, ROLES, RESEARCH_YEARS, heat_for_round,p
 from .renewal_rule_state_v2 import inputs, validate_state, advance
 from .renewal_rule_round_v2 import model_slots, actual_bank, build_layout
 from .renewal_rule_boundary_v2 import make_tasks, finalize
+from . import renewal_coevolution_plan as coevolution
 
 VERSION="renewal-round-v2"
 
@@ -20,7 +21,8 @@ def validate_plan(p):
     if p["version"]!=VERSION or p["identity"]!=fingerprint({k:v for k,v in p.items() if k!="identity"}):
         raise ValueError("v2 plan checksum mismatch")
     n=p["round"];layout=p["layout"]
-    single=parent_slot_count(p["parents"])==1
+    new_layout=layout.get("version")==coevolution.VERSION
+    single=True if new_layout else parent_slot_count(p["parents"])==1
     if single!=(set(p["ruleStateBefore"]["heats"])=={"A"}) or set(p["retired"])!=({"A"} if single else {"A","B","C"}):
         raise ValueError("inconsistent parent and rule lineage")
     if n!=layout["round"] or heat_for_round(n,single)!=layout["heat"] or p["reviewPortable"] is not False:
@@ -36,6 +38,8 @@ def validate_plan(p):
     from .renewal_rule_policy import rule_id
     if p["seedParents"]["parentIds"]!={r:rule_id(prior["parents"][r]) for r in ROLES}:
         raise ValueError("v2 parent identities mismatch")
+    if new_layout:
+        return coevolution.validate_payload(p)
     ranked=p.get("rankedRuleIds")
     retained_count,evolved_count,_=ranked_rule_counts(n) if ranked is not None else (3,3,3)
     if ranked is not None:
@@ -55,7 +59,12 @@ def validate_plan(p):
     return p
 
 def make_plan(round_no,parents,*,rule_state,source_commit,raw_commit,years,runtime,incumbent_event,root,cache,
-              seen_models=(),seen_theories=(),retired=None,code_commit=None,started_at=None,allocation_previous=None):
+              seen_models=(),seen_theories=(),retired=None,code_commit=None,started_at=None,allocation_previous=None,previous_plan=None):
+    if previous_plan is not None:
+        payload=coevolution.make_payload(round_no,parents,previous=allocation_previous,previous_plan=previous_plan,
+            rule_state=rule_state,source_commit=source_commit,raw_commit=raw_commit,years=years,runtime=runtime,
+            incumbent_event=incumbent_event,root=root,cache=cache,seen_models=seen_models,retired=retired)
+        return seal(payload,rule_state,code_commit=code_commit,started_at=started_at)
     prior=inputs(rule_state,round_no)
     from .renewal_rule_policy import rule_id
     ranked=None;cultivation=None
@@ -78,6 +87,8 @@ def make_plan(round_no,parents,*,rule_state,source_commit,raw_commit,years,runti
 
 def merge(plan,envelopes,control):
     validate_plan(plan)
+    if plan["layout"].get("version")==coevolution.VERSION:
+        raise ValueError("coevolution boundary integration not enabled; maintenance hold required")
     workers={}
     for env in envelopes:
         if env["planIdentity"]!=plan["identity"]:
