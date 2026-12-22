@@ -6,6 +6,7 @@ from core.renewal_layout import GROUPS,ROLES,heat_for_round,fingerprint,model_co
 from core.renewal_cultivation import cultivation_sources as fixed_sources,coevolution_sources
 from public_identifiers import theory_label
 from parent_rule_display import cultivation_sources,COEVOLUTION_LAYOUT
+from core.renewal_layout import COEVOLUTION_LAYOUTS,STABILITY_LAYOUT
 from core.renewal_rule_public_v2 import candidate_slots
 from build_lab_dashboard import theory_numbers, category_check_medians
 
@@ -27,7 +28,7 @@ def validate_candidate_matrix(n,meta,candidates):
 def coevolution_meta(plan,public,previous,previous_public):
     """Validate local/common scope and the actual prior-round parent lineage."""
     n=plan["round"];layout=plan["layout"]
-    if n<601 or layout["version"]!=COEVOLUTION_LAYOUT or previous["round"]!=n-1 or previous_public["round"]!=n-1:
+    if n<601 or layout["version"] not in COEVOLUTION_LAYOUTS or previous["round"]!=n-1 or previous_public["round"]!=n-1:
         raise ValueError("invalid coevolution lineage round")
     if previous["planIdentity"]!=previous_public["planIdentity"] or plan["generationEvidence"]["previousBoundary"]!=fingerprint(previous):
         raise ValueError("wrong preceding boundary")
@@ -95,7 +96,7 @@ def enrich(data,store=STORE):
         raise ValueError("completed candidate plan mismatch")
     layout=plan["layout"]
     if layout["heat"]!=heat_for_round(n,len(plan['parents']['score'])==1):raise ValueError("candidate heat mismatch")
-    if layout.get("version")==COEVOLUTION_LAYOUT:
+    if layout.get("version") in COEVOLUTION_LAYOUTS:
         previous=read_envelope(store/"renewal_sessions"/str(n-1)/"boundary.json.gz")
         previous_public=read(store/"rounds"/str(n-1)/"plan.json")
         meta=coevolution_meta(plan,public,previous,previous_public)

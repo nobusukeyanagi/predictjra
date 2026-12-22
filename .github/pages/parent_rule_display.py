@@ -119,7 +119,7 @@ def cultivation_changes(plan,sources,previous_sources):
         changes.append(model["group"]!="cultivate" or model["parentId"] not in prior_ids)
     return changes
 
-def previous_models(plan,boundary,sources):
+def previous_models(plan,boundary,sources,*,stable=False):
     """Represent every previous model by its best research theory.
 
     Use the completed session's model identities and verified next sources;
@@ -128,7 +128,7 @@ def previous_models(plan,boundary,sources):
     n=plan["round"]
     models=plan["layout"]["models"]
     best={}
-    for row in sorted(boundary["ranked"],key=lambda e:(-e["researchScore"],e["id"])):
+    for row in sorted(boundary["ranked"],key=lambda e:(-e["stability"] if stable else -e["researchScore"],-e["researchScore"],e["id"])):
         best.setdefault(row["modelId"],row)
     expected={m["modelIdentity"] for m in models}
     if boundary["round"]!=n or len(expected)!=model_count(n) or set(best)!=expected:
@@ -150,25 +150,27 @@ def previous_models(plan,boundary,sources):
                      "status":status,"nextGroup":target})
     return rows
 
-COEVOLUTION_LAYOUT="renewal-coevolution-layout-v1"
+from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START
 
 def annotate_coevolution(renewal,n,plan,boundary,store):
     """Use the real next selection, including R600→R601's six-parent migration."""
     parents=boundary["parents"]
+    stable=boundary.get("layoutVersion")==STABILITY_LAYOUT
     active_path=store/"renewal_sessions"/str(n+1)/"plan.json.gz"
     if active_path.exists():
         active=read_envelope(active_path)
-        if (active["round"]!=n+1 or active["layout"]["version"]!=COEVOLUTION_LAYOUT
+        if (active["round"]!=n+1 or active["layout"]["version"] not in COEVOLUTION_LAYOUTS
             or active["identity"]!=fingerprint({k:v for k,v in active.items() if k!="identity"})):
             raise ValueError("invalid active coevolution plan")
-        if n>=601 and active["parents"]!=parents:raise ValueError("next coevolution parents changed")
+        if n>=601 and n+1!=STABILITY_POLICY_START and active["parents"]!=parents:raise ValueError("next coevolution parents changed")
         parents=active["parents"]
+        stable=active["layout"]["version"]==STABILITY_LAYOUT
     elif n<601:
         raise ValueError("R601 display requires a real frozen migration plan")
     if {r:len(parents[r]) for r in ROLES}!={"score":1,"stability":2,"expansion":3}:
         raise ValueError("incomplete six-parent selection")
     choices=coevolution_sources(n+1,parents,boundary["ranked"])
-    expected=previous_models(plan,{**boundary,"parents":parents},choices)
+    expected=previous_models(plan,{**boundary,"parents":parents},choices,stable=stable)
     published=renewal.get("previousModels",[])
     if [{k:r.get(k) for k in e} for r,e in zip(published,expected)]!=expected or len(published)!=len(expected):
         raise ValueError("published coevolution model representatives differ")

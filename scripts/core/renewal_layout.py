@@ -13,6 +13,14 @@ START=201
 PARENT_RESELECTION_START=297
 CULTIVATION_START=366
 RULE_ALLOCATION_START=376
+STABILITY_POLICY_START=606
+COEVOLUTION_LAYOUT="renewal-coevolution-layout-v1"
+STABILITY_LAYOUT="renewal-coevolution-layout-v2"
+COEVOLUTION_LAYOUTS=(COEVOLUTION_LAYOUT, STABILITY_LAYOUT)
+
+def coevolution_layout(round_no):
+    return STABILITY_LAYOUT if round_no>=STABILITY_POLICY_START else COEVOLUTION_LAYOUT
+
 
 def ranked_rule_counts(round_no):
     """Retained, evolved, explored shared rules; preserve historical plans."""

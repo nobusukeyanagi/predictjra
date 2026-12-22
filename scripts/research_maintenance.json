@@ -8,5 +8,7 @@
   "renewalSingleHeatStartRound": 281,
   "renewalAllocationStartRound": 290,
   "renewalCoevolutionStartRound": 601,
-  "renewalCoevolutionReady": true
+  "renewalCoevolutionReady": true,
+  "renewalStabilityPolicyStartRound": 606,
+  "renewalStabilityPolicyReady": false
 }

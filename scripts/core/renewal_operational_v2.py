@@ -1,6 +1,6 @@
 """Versioned v2 operational plan adapter. No production I/O or activation."""
 from copy import deepcopy
-from .renewal_layout import fingerprint, ROLES, RESEARCH_YEARS, heat_for_round,parent_slot_count,ranked_rule_counts
+from .renewal_layout import fingerprint, ROLES, RESEARCH_YEARS, heat_for_round,parent_slot_count,ranked_rule_counts,COEVOLUTION_LAYOUTS
 from .renewal_rule_state_v2 import inputs, validate_state, advance
 from .renewal_rule_round_v2 import model_slots, actual_bank, build_layout
 from .renewal_rule_boundary_v2 import make_tasks, finalize
@@ -21,7 +21,7 @@ def validate_plan(p):
     if p["version"]!=VERSION or p["identity"]!=fingerprint({k:v for k,v in p.items() if k!="identity"}):
         raise ValueError("v2 plan checksum mismatch")
     n=p["round"];layout=p["layout"]
-    new_layout=layout.get("version")==coevolution.VERSION
+    new_layout=layout.get("version") in COEVOLUTION_LAYOUTS
     single=True if new_layout else parent_slot_count(p["parents"])==1
     if single!=(set(p["ruleStateBefore"]["heats"])=={"A"}) or set(p["retired"])!=({"A"} if single else {"A","B","C"}):
         raise ValueError("inconsistent parent and rule lineage")
@@ -94,7 +94,7 @@ def merge(plan,envelopes,control):
         r=env["result"];mid=r["modelId"]
         if mid in workers:raise ValueError("duplicate v2 worker")
         workers[mid]=r
-    if plan["layout"].get("version")==coevolution.VERSION:
+    if plan["layout"].get("version") in COEVOLUTION_LAYOUTS:
         from .renewal_coevolution_boundary import finalize as finalize_coevolution
         result=finalize_coevolution(plan,workers,control)
     else:
@@ -138,7 +138,7 @@ def next_inputs(round_no,previous):
     state=validate_state(previous["ruleState"])
     if previous["round"]!=round_no-1 or state["nextRound"]!=round_no:
         raise ValueError("wrong v2 next round")
-    if previous.get("layoutVersion")==coevolution.VERSION:
+    if previous.get("layoutVersion") in COEVOLUTION_LAYOUTS:
         from .renewal_coevolution import validate_parents
         validate_parents(previous["parents"])
     return {"parents":deepcopy(previous["parents"]),"retired":deepcopy(previous["retired"]),

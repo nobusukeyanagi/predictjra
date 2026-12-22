@@ -12,20 +12,20 @@ from statistics import fmean
 from . import renewal_coevolution as policy
 from .renewal_coevolution_plan import VERSION as LAYOUT_VERSION, validate_payload
 from .renewal_generation import model_id
-from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES
+from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START
 from .renewal_boundary import evaluate_record, validate_record
 from .renewal_rule_boundary_v2 import VERSION, validate_inputs
 from .renewal_rule_policy import model_originality, fraction
 from select_renewal_parents import encode, rule_difference, structural
 
 
-def compatibility_rules(entries, bank):
+def compatibility_rules(entries, bank, *, stable=False):
     """Three legacy state keys are compatibility metadata, not rule parents.
 
     Actual next common mutation sources are chosen anew from all 144 rows by
     policy.common_sources (global best and best remaining common mean).
     """
-    _, _, means = policy.common_sources(entries, [r["id"] for r in bank])
+    _, _, means = policy.common_sources(entries, [r["id"] for r in bank],stable=stable)
     lookup = {r["id"]:r["rule"] for r in bank}
     ids = sorted(means, key=lambda k:(-means[k],k))
     selected = dict(zip(ROLES,ids[:3]))
@@ -44,6 +44,8 @@ def retired_models(plan, entries, parents):
             mid=model_id(p)
             if mid not in retained:
                 ref=plan["parentRefs"][mid]["theory"]
+                if plan["round"]>=STABILITY_POLICY_START:
+                    ref=policy.stability_rank([e for e in entries if e["modelId"]==mid])[0]["id"]
                 retired["A"].append({"retiredAt":plan["round"],"role":role,
                                      "parent":deepcopy(lookup[ref])})
     return retired
@@ -82,19 +84,20 @@ def finalize(plan, workers, control):
         value=model_originality(st,pred)
         pairs[a+":"+b]={"structure":st,"classes":parts,"rules":distances,"prediction":pred,"distance":value}
         return value
-    parents=policy.select_retained(entries,lambda a,b:pair(*sorted((a["modelId"],b["modelId"]))))
+    stable=plan["round"]>=STABILITY_POLICY_START
+    parents=policy.select_retained(entries,lambda a,b:pair(*sorted((a["modelId"],b["modelId"]))),stable=stable)
     winner=entries[0]
     ref=evaluate_record(incumbent,years)
     checks={"researchImprovement":winner["researchScore"]>ref["researchScore"],
             "checkImprovement":winner["validationScore"]>ref["validationScore"]}
     return {"version":VERSION,"round":plan["round"],"heat":"A","candidateCount":144,
             "ranked":entries,"selected":winner,"parents":parents,"retired":retired_models(plan,entries,parents),
-            "parentRules":compatibility_rules(entries,layout["ruleBank"]),"pairEvidence":pairs,
+            "parentRules":compatibility_rules(entries,layout["ruleBank"],stable=plan["round"]>=STABILITY_POLICY_START),"pairEvidence":pairs,
             "workerCount":len(workers),"candidateModelCount":len(models),"raceCounts":{y:len(ids) for y,ids in coverage.items()},
             "snapshot":snapshot,"adoption":{"id":winner["id"],"incumbentId":ref["id"],"checks":checks,
                                            "qualified":all(checks.values()),"productionPromoted":False},
             "incumbent":ref,"incumbentProvenance":control["provenance"],
-            "productionPromoted":False,"planDigest":fingerprint(plan),"layoutVersion":LAYOUT_VERSION}
+            "productionPromoted":False,"planDigest":fingerprint(plan),"layoutVersion":layout["version"]}
 
 
 def validate_selection(plan,result):
@@ -105,7 +108,7 @@ def validate_selection(plan,result):
     """
     validate_payload(plan)
     layout=plan["layout"];entries=result["ranked"]
-    if result.get("layoutVersion")!=LAYOUT_VERSION or result["workerCount"]!=12 or result["candidateModelCount"]!=12:
+    if result.get("layoutVersion")!=layout["version"] or result["workerCount"]!=12 or result["candidateModelCount"]!=12:
         raise ValueError("invalid coevolution boundary")
     if result["candidateCount"]!=144 or entries!=policy.ranked_rows(entries):
         raise ValueError("invalid research ranking")
@@ -131,18 +134,18 @@ def validate_selection(plan,result):
         used.add(key)
         st,parts=structural(a["structure"],b["structure"])
         ds=evidence["rules"]
-        if len(ds)!=5:raise ValueError("wrong common distance count")
-        pred=math.fsum(fraction(v) for v in ds)/5
+        if len(ds)!=len(layout["ruleBank"]):raise ValueError("wrong common distance count")
+        pred=math.fsum(fraction(v) for v in ds)/len(layout["ruleBank"])
         value=model_originality(st,pred)
         if (st,parts,pred,value)!=(evidence["structure"],evidence["classes"],evidence["prediction"],evidence["distance"]):
             raise ValueError("inconsistent selection pair evidence")
         return value
-    parents=policy.select_retained(entries,distance)
+    parents=policy.select_retained(entries,distance,stable=plan["round"]>=STABILITY_POLICY_START)
     if parents!=result["parents"] or used!=set(result["pairEvidence"]):
         raise ValueError("invalid selected parents or pair evidence")
     if retired_models(plan,entries,parents)!=result["retired"]:
         raise ValueError("invalid retirement evidence")
-    if compatibility_rules(entries,layout["ruleBank"])!=result["parentRules"]:
+    if compatibility_rules(entries,layout["ruleBank"],stable=plan["round"]>=STABILITY_POLICY_START)!=result["parentRules"]:
         raise ValueError("invalid compatibility rule snapshot")
     ref=result["incumbent"]
     validate_record(ref,years,counts,snapshot)

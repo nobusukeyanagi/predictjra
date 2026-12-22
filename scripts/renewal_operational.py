@@ -8,7 +8,7 @@ import argparse,json,os,re,subprocess,time
 from pathlib import Path
 from core.renewal_session import Session,prepare_inputs,incumbent_control,check_worker
 from core.renewal_round import make_plan,read_envelope,write_envelope
-from core.renewal_layout import fingerprint
+from core.renewal_layout import fingerprint, STABILITY_POLICY_START
 from core.research_runtime import identity
 from core.json_io import read_json
 from core.renewal_handoff import stage
@@ -24,6 +24,8 @@ def allowed(state,config):
     limit=config.get("pauseAfterRound")
     if type(n) is not int or n<201:return False
     if n>=601 and not (config.get("renewalCoevolutionReady") is True and config.get("renewalCoevolutionStartRound")==601 and config.get("renewalRuleV2Ready") is True):
+        return False
+    if n>=STABILITY_POLICY_START and not (config.get("renewalStabilityPolicyReady") is True and config.get("renewalStabilityPolicyStartRound")==STABILITY_POLICY_START):
         return False
     return config.get("renewalOperationalReady") is True and config.get("renewalRuleV2Pending") is not True and (limit is None or (type(limit) is int and n<=limit))
 
@@ -103,8 +105,9 @@ def prepare():
         session=Session(d,plan)
     plan=session.plan
     start=read_json(ROOT/"scripts/research_maintenance.json").get("renewalSingleHeatStartRound")
-    from core.renewal_coevolution_plan import VERSION as COEVOLUTION_VERSION
-    if (n>=601)!=(plan["layout"].get("version")==COEVOLUTION_VERSION):
+    from core.renewal_layout import COEVOLUTION_LAYOUTS,coevolution_layout
+    version=plan["layout"].get("version")
+    if (n>=601)!=(version in COEVOLUTION_LAYOUTS) or (n>=601 and version!=coevolution_layout(n)):
         raise ValueError("frozen plan coevolution mode mismatch")
     if (start is not None and n>=start)!=(len(plan["parents"]["score"])==1):
         raise ValueError("frozen plan lineage does not match configured mode")

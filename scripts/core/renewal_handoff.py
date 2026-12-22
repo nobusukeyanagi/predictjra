@@ -13,8 +13,8 @@ from .renewal_session import prepare_inputs
 VERSION="renewal-handoff-v1"
 
 def parent_shape(boundary):
-    from .renewal_coevolution_plan import VERSION as COEVOLUTION_VERSION
-    if boundary.get("layoutVersion")==COEVOLUTION_VERSION:
+    from .renewal_layout import COEVOLUTION_LAYOUTS, STABILITY_POLICY_START
+    if boundary.get("layoutVersion") in COEVOLUTION_LAYOUTS:
         from .renewal_coevolution import validate_parents
         validate_parents(boundary["parents"])
         return True,6

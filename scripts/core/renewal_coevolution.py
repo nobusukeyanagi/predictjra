@@ -11,7 +11,7 @@ from statistics import fmean
 
 from .renewal_generation import (ATTEMPTS, FAMILIES, changed_paths, explore_model,
                                  model_id, mutate_model, structure, theory_id)
-from .renewal_layout import CULTIVATION_ROLES, ROLES
+from .renewal_layout import CULTIVATION_ROLES, ROLES, STABILITY_POLICY_START
 from .renewal_rule_policy import canonical_rule, explore, mutate, rule_id
 
 START = 601
@@ -24,6 +24,23 @@ RULE_SLOTS = (
 COMMON_SLOTS = tuple(s for s in RULE_SLOTS if s[2] == "common")
 LOCAL_SLOTS = tuple(s for s in RULE_SLOTS if s[2] == "local")
 VERSION = "renewal-coevolution-v1"
+STABLE_RULE_SLOTS = (
+    *[("improve", str(i), "local" if i <= 3 else "common") for i in range(1, 7)],
+    *[("explore", str(i), "local" if i <= 3 else "common") for i in range(1, 7)],
+)
+
+def rule_slots(round_no):
+    return STABLE_RULE_SLOTS if round_no>=STABILITY_POLICY_START else RULE_SLOTS
+
+def stability(row):
+    value=float(row["stability"])
+    if not math.isfinite(value) or value<0:
+        raise ValueError("invalid stability score")
+    return value
+
+def stability_rank(rows):
+    return sorted(rows,key=lambda r:(-stability(r),-_score(r),r["id"]))
+
 
 
 def _score(row):
@@ -54,22 +71,22 @@ def histories(rows):
     return result
 
 
-def select_retained(rows, diversity):
+def select_retained(rows, diversity, *, stable=False):
     """Q1–Q3: 1 high, 2 stable, 3 sequential research × originality."""
-    remaining = [rs[0] for rs in histories(rows).values()]
+    remaining = [(stability_rank(rs) if stable else rs)[0] for rs in histories(rows).values()]
     selected = []
     parents = {role: [] for role in ROLES}
     def quality(row, role):
         score = _score(row)
         if role == "score":
-            metric = score
+            metric = stability(row) if stable else score
         elif role == "stability":
             metric = float(row["stability"])
         else:
             ds = [float(diversity(row, p)) for p in selected]
             if any(not math.isfinite(d) or not 0 <= d <= 1 for d in ds):
                 raise ValueError("invalid measured originality")
-            metric = score * min(ds)
+            metric = (stability(row) if stable else score) * min(ds)
         if not math.isfinite(metric):
             raise ValueError("invalid selection metric")
         return (-metric, -score, row["id"])
@@ -104,28 +121,32 @@ def next_cultivation(round_no, parents, rows):
     return coevolution_sources(round_no,parents,rows)
 
 
-def common_sources(rows, common_ids):
+def common_sources(rows, common_ids, *, stable=False):
     """Q9: best rule anywhere, plus best mean score over all 12 models.
 
     Only actual rules evaluated on every model are eligible for the second
     source. Exclude the first selected rule from that choice.
     """
     by_model = histories(rows)
-    ranked = ranked_rows(rows)
+    ranked = stability_rank(rows) if stable else ranked_rows(rows)
     common_ids = set(common_ids)
     intersection = set.intersection(*[{r["ruleId"] for r in rs} for rs in by_model.values()])
-    if not common_ids <= intersection or len(common_ids) not in (5, 12):
+    if not common_ids <= intersection or len(common_ids) not in (5, 6, 12):
         raise ValueError("common rule coverage missing")
-    score = {k: fmean(next(_score(r) for r in rs if r["ruleId"] == k)
+    metric = stability if stable else _score
+    score = {k: fmean(next(metric(r) for r in rs if r["ruleId"] == k)
                       for rs in by_model.values()) for k in sorted(common_ids)}
     first = ranked[0]
-    second_id = min(common_ids - {first["ruleId"]}, key=lambda k: (-score[k], k))
-    second = next(r for r in ranked if r["ruleId"] == second_id)
+    remaining = common_ids - {first["ruleId"]}
+    mean_research = {k: fmean(next(_score(r) for r in rs if r["ruleId"] == k)
+                              for rs in by_model.values()) for k in remaining}
+    selected_ids = sorted(remaining,key=lambda k:(-score[k],-mean_research[k] if stable else 0,k))[:2 if stable else 1]
+    selected = [first]+[next(r for r in ranked if r["ruleId"] == k) for k in selected_ids]
     common_ranked = []
     for row in ranked:
         if row["ruleId"] in common_ids and row["ruleId"] not in {r["ruleId"] for r in common_ranked}:
             common_ranked.append(row)
-    return [first, second], common_ranked, score
+    return selected, common_ranked, score
 
 
 def choose_exploration(seed):
@@ -265,7 +286,11 @@ def generate_rule_banks(round_no, models, prior_rows, prior_common_ids, *, novel
         raise ValueError("invalid model set")
     by_model = histories(prior_rows)
     source_by_id = {r["id"]:r for r in prior_rows}
-    shared_sources, common_ranked, metrics = common_sources(prior_rows, prior_common_ids)
+    stable = round_no >= STABILITY_POLICY_START
+    slots = rule_slots(round_no)
+    common_slots = tuple(s for s in slots if s[2]=="common")
+    local_slots = tuple(s for s in slots if s[2]=="local")
+    shared_sources, common_ranked, metrics = common_sources(prior_rows, prior_common_ids, stable=stable)
     seeds = {}
     for m in models:
         parent_id = m["parentId"]
@@ -275,6 +300,7 @@ def generate_rule_banks(round_no, models, prior_rows, prior_common_ids, *, novel
             if parent_id not in source_by_id:
                 raise ValueError("missing lineage rule history")
             rows = by_model[source_by_id[parent_id]["modelId"]]
+            if stable: rows = stability_rank(rows)
         if len(rows) < 3:
             raise ValueError("incomplete local seed rules")
         seeds[m["modelIdentity"]] = [canonical_rule(r["bestRule"]) for r in rows[:3]]
@@ -284,7 +310,11 @@ def generate_rule_banks(round_no, models, prior_rows, prior_common_ids, *, novel
     def construct(slot, rng, parent, model, references):
         group, role, scope = slot
         for attempt in range(ATTEMPTS):
-            candidate = canonical_rule(mutate(parent,rng,"improve" if attempt%2==0 else "deepen",attempt>=32)
+            # R606: small coefficient change, medium structural change, large structural+coefficient change.
+            level = (int(role)-1)%3 if stable and parent is not None else None
+            mutation_group = ("improve" if level==0 else "deepen") if level is not None else ("improve" if attempt%2==0 else "deepen")
+            expanded = (level==2 or attempt>=32) if level is not None else attempt>=32
+            candidate = canonical_rule(mutate(parent,rng,mutation_group,expanded)
                                        if parent is not None else explore(rng) if model is None else _local_explore(model,rng))
             key = rule_id(candidate)
             if key in generated:
@@ -295,31 +325,32 @@ def generate_rule_banks(round_no, models, prior_rows, prior_common_ids, *, novel
             return {"group":group,"role":role,"scope":scope,"rule":candidate,"id":key,
                     "parentRuleId":rule_id(parent) if parent is not None else None}
         raise ValueError("bounded coevolution rule generation exhausted")
-    for j, slot in enumerate(COMMON_SLOTS):
-        parent = canonical_rule(shared_sources[j]["bestRule"]) if j < 2 else None
+    for j, slot in enumerate(common_slots):
+        parent = canonical_rule(shared_sources[j]["bestRule"]) if j < len(shared_sources) else None
         refs = [canonical_rule(r["bestRule"]) for r in common_ranked]+[r["rule"] for r in common.values()]
+        if stable and parent is not None and rule_id(parent) not in {rule_id(r) for r in refs}: refs.append(parent)
         common[slot] = construct(slot,random.Random(round_no*100003+101+j*31),parent,None,refs)
     banks = {}
     for i,m in enumerate(models):
         mid = m["modelIdentity"]
         source = seeds[mid]
         keep = source[0]
-        local = {LOCAL_SLOTS[0]:{"group":"maintain","role":"1","scope":"local",
+        local = {} if stable else {LOCAL_SLOTS[0]:{"group":"maintain","role":"1","scope":"local",
                                  "rule":keep,"id":rule_id(keep),"parentRuleId":rule_id(keep)}}
-        for j,slot in enumerate(LOCAL_SLOTS[1:]):
+        for j,slot in enumerate(local_slots if stable else local_slots[1:]):
             refs = source+[r["rule"] for r in common.values()]+[r["rule"] for r in local.values()]
             local[slot] = construct(slot,random.Random(round_no*100003+1009*(i+1)+j*31),
                                     source[j] if j < 3 else None,m["model"],refs)
-        bank = [deepcopy((common if s[2]=="common" else local)[s]) for s in RULE_SLOTS]
+        bank = [deepcopy((common if s[2]=="common" else local)[s]) for s in slots]
         if len({r["id"] for r in bank}) != 12:
             raise ValueError("duplicate rule within model")
         banks[mid] = bank
-    return {"version":VERSION,"commonBank":[deepcopy(common[s]) for s in COMMON_SLOTS],
+    return {"version":"renewal-coevolution-v2" if stable else VERSION,"commonBank":[deepcopy(common[s]) for s in common_slots],
             "modelBanks":banks,"commonSources":[r["ruleId"] for r in shared_sources],
             "commonMeanScores":metrics}
 
 
-def build_theories(models, banks):
+def build_theories(models, banks, round_no=START):
     """Assign stable model-major theory numbers, independent of selection rank."""
     if len(models) != 12 or set(banks) != {m["modelIdentity"] for m in models}:
         raise ValueError("incomplete local rule banks")
@@ -328,7 +359,7 @@ def build_theories(models, banks):
     all_ids = set()
     for i,m in enumerate(models):
         bank = banks[m["modelIdentity"]]
-        if tuple((r["group"],r["role"],r["scope"]) for r in bank) != RULE_SLOTS:
+        if tuple((r["group"],r["role"],r["scope"]) for r in bank) != rule_slots(round_no):
             raise ValueError("invalid rule slots")
         shared = [r["id"] for r in bank if r["scope"] == "common"]
         if common is None:
@@ -347,6 +378,14 @@ def build_theories(models, banks):
                              "ruleId":r["id"],"ruleGroup":r["group"],"ruleRole":r["role"],
                              "ruleScope":r["scope"],"number":i*12+j+1})
         result.append({**deepcopy(m),"theories":theories})
+    if round_no>=STABILITY_POLICY_START:
+        rules=[r for bank in banks.values() for r in bank if r["scope"]=="local"] + [
+            r for r in next(iter(banks.values())) if r["scope"]=="common"]
+        if len(rules)!=78 or len({r["id"] for r in rules})!=78:
+            raise ValueError("expected 78 distinct generated rules")
+        if any((r["group"]=="improve")!=(r["parentRuleId"] is not None) or
+               r["id"]==r["parentRuleId"] for r in rules):
+            raise ValueError("invalid new rule lineage")
     if len(all_ids)!=144:
         raise ValueError("wrong theory count")
     return result

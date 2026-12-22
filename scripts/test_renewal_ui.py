@@ -62,7 +62,7 @@ for table_name in ("lab-parent-table","lab-candidate-table","lab-history-table")
         assert width==10 and re.findall(r"<th[^>]*>([^<]+)</th>",header)==["モデル区分"]+["理論番号","研究評価","判定評価"]*3
     if table_name=="lab-candidate-table":
         assert width==10 and "<button" not in header
-        assert re.findall(r"<th[^>]*>([^<]+)</th>",header)==["理論番号","研究評価","研究順位","判定評価","判定順位","総合評価","総合順位","モデル区分","モデル役割","ルール"]
+        assert re.findall(r"<th[^>]*>([^<]+)</th>",header)==["理論番号","研究評価","研究順位","判定評価","判定順位","総合評価","総合順位","安定評価","モデル区分","ルール"]
 assert 'id="lab-evaluation"' in html and html.index('id="lab-evaluation"')<html.index('id="lab-more"')
 assert "lab-candidate-sort" not in html and "lab-distribution-toggle" not in js
 assert "singleLineageStart" in js and "renderParentRules" not in js
