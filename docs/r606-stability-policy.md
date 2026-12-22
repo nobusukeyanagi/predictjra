@@ -11,3 +11,5 @@
 ## 検証
 `python scripts/test_renewal_stability_policy.py` は旧境界、R606、新境界、R607、公開計画、昇格/引退、予想重複拒否を合成データで検証する。
 実データ検証はR605確定後の停止状態で `scripts/test_renewal_stability_real.py` の inspect / prepare / worker（各モデル12件）/ control / finish をリポジトリ外の試験ディレクトリに対して実行する。本番研究・採用・公開は変更しない。
+
+`08 R606 隔離検証` はR605停止後に反映したコミットで自動起動し、読取専用権限で上記5段階を実行する。結果はActionsの検証サマリー成果物に保存する。検証後は当該ワークフローの終了を確認してからR606開始可否を判断する。
