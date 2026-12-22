@@ -591,7 +591,7 @@ def build():
             from core.renewal_cultivation import cultivation_sources
             if coevolution:
                 from core.renewal_cultivation import coevolution_sources
-                choices=coevolution_sources(current,p,boundary["ranked"])
+                choices=coevolution_sources(current,p,boundary["ranked"],stable=stable_policy)
                 renewal["coevolutionStart"]=601
                 if stable_policy: renewal["stabilityPolicyStart"]=STABILITY_POLICY_START
                 elif current>=STABILITY_POLICY_START and readiness.get("renewalStabilityPolicyStartRound")==STABILITY_POLICY_START: renewal["stabilityPolicyPlannedStart"]=STABILITY_POLICY_START

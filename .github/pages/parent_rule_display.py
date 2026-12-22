@@ -169,7 +169,7 @@ def annotate_coevolution(renewal,n,plan,boundary,store):
         raise ValueError("R601 display requires a real frozen migration plan")
     if {r:len(parents[r]) for r in ROLES}!={"score":1,"stability":2,"expansion":3}:
         raise ValueError("incomplete six-parent selection")
-    choices=coevolution_sources(n+1,parents,boundary["ranked"])
+    choices=coevolution_sources(n+1,parents,boundary["ranked"],stable=stable)
     expected=previous_models(plan,{**boundary,"parents":parents},choices,stable=stable)
     published=renewal.get("previousModels",[])
     if [{k:r.get(k) for k in e} for r,e in zip(published,expected)]!=expected or len(published)!=len(expected):

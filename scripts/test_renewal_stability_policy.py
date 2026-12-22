@@ -62,6 +62,32 @@ class StabilityPolicy(unittest.TestCase):
         self.assertEqual(len({r["ruleId"] for r in sources}),3)
         self.assertEqual(len(means),12)
 
+    def test_cultivation_duel_stability_and_legacy(self):
+        from core.renewal_cultivation import coevolution_sources
+        # Six retained models, five cultivation lineages, one normal explorer.
+        rows=[]
+        for i in range(12):
+            group="maintain" if i<6 else "cultivate" if i<11 else "explore"
+            role="score" if i<6 else "ABCDE"[i-6] if i<11 else "1"
+            rows.append({"id":f"m{i}-high","modelId":f"m{i}","group":group,"role":role,
+                         "researchScore":200 if i==11 else 100,"stability":20})
+            rows.append({**rows[-1],"id":f"m{i}-stable","researchScore":80,"stability":70 if i==11 else 80})
+        parents={"score":[rows[0]],"stability":[rows[2],rows[4]],
+                 "expansion":[rows[6],rows[8],rows[10]]}
+        # R605 planned from R604: old research duel selects the explorer.
+        self.assertEqual(coevolution_sources(605,parents,rows)["D"]["modelId"],"m11")
+        # R606 planned from R605: E duel now uses best stability, not research.
+        self.assertEqual(coevolution_sources(606,parents,rows)["E"]["id"],"m10-stable")
+        rows[-1]["stability"]=80
+        self.assertEqual(coevolution_sources(606,parents,rows)["E"]["modelId"],"m10")
+        rows[-1]["stability"]=81
+        self.assertEqual(coevolution_sources(606,parents,rows)["E"]["id"],"m11-stable")
+        # Promotion vacancies are filled without a duel, normal explorer first.
+        promoted={**parents,"score":[rows[12]]}
+        rows[-1]["stability"]=1
+        self.assertEqual(coevolution_sources(606,promoted,rows)["A"]["modelId"],"m11")
+        self.assertNotIn("m6",{r["modelId"] for r in coevolution_sources(606,promoted,rows).values()})
+
     def test_migration_boundary_and_second_round(self):
         b=PlanBridge();b.setUp()
         p604=deepcopy(b.prev_plan);p604["round"]=604
