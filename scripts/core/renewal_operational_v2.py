@@ -87,8 +87,6 @@ def make_plan(round_no,parents,*,rule_state,source_commit,raw_commit,years,runti
 
 def merge(plan,envelopes,control):
     validate_plan(plan)
-    if plan["layout"].get("version")==coevolution.VERSION:
-        raise ValueError("coevolution boundary integration not enabled; maintenance hold required")
     workers={}
     for env in envelopes:
         if env["planIdentity"]!=plan["identity"]:
@@ -96,7 +94,11 @@ def merge(plan,envelopes,control):
         r=env["result"];mid=r["modelId"]
         if mid in workers:raise ValueError("duplicate v2 worker")
         workers[mid]=r
-    result=finalize(plan,workers,control)
+    if plan["layout"].get("version")==coevolution.VERSION:
+        from .renewal_coevolution_boundary import finalize as finalize_coevolution
+        result=finalize_coevolution(plan,workers,control)
+    else:
+        result=finalize(plan,workers,control)
     result["planIdentity"]=plan["identity"]
     return result
 
@@ -136,5 +138,8 @@ def next_inputs(round_no,previous):
     state=validate_state(previous["ruleState"])
     if previous["round"]!=round_no-1 or state["nextRound"]!=round_no:
         raise ValueError("wrong v2 next round")
+    if previous.get("layoutVersion")==coevolution.VERSION:
+        from .renewal_coevolution import validate_parents
+        validate_parents(previous["parents"])
     return {"parents":deepcopy(previous["parents"]),"retired":deepcopy(previous["retired"]),
             "rule_state":deepcopy(state)}

@@ -92,7 +92,16 @@ def prepare_records(plan,boundary,incumbent,baseline,proof):
         public_plan["ruleMode"]="shared-v2"
         report["ruleMode"]="shared-v2"
         public_plan["ruleBank"]=deepcopy(plan["layout"]["ruleBank"])
-        if "rankedRuleIds" in plan:
+        from .renewal_coevolution_plan import VERSION as COEVOLUTION_VERSION
+        if plan["layout"].get("version")==COEVOLUTION_VERSION:
+            public_plan["allocation"]=report["allocation"]="coevolution-651-local7-common5"
+            public_plan["modelBanks"]=deepcopy(plan["layout"]["modelBanks"])
+            public_plan["candidateSlots"]={t["id"]:{"ruleGroup":t["ruleGroup"],"ruleRole":t["ruleRole"],
+                "ruleScope":t["ruleScope"],"ruleLabel":("共通" if t["ruleScope"]=="common" else "固有")+
+                {"maintain":"継承","improve":"進化","explore":"探索"}[t["ruleGroup"]]+t["ruleRole"],
+                "modelRole":m["role"] if m["group"]!="explore" else None,"modelGroup":m["group"],
+                "parentSlot":m["parentSlot"],"parentId":m["parentId"],"origin":m["origin"]} for m,t in ordered}
+        elif "rankedRuleIds" in plan:
             from .renewal_layout import RULE_ALLOCATION_START
             public_plan["allocation"]="3351-156" if n>=RULE_ALLOCATION_START else "3351-264" if n>=CULTIVATION_START else "3321-264"
             public_plan["candidateSlots"]={t["id"]:{"ruleGroup":t["ruleGroup"],"ruleRole":t["ruleRole"],"ruleLabel":{"maintain":"継承","improve":"進化","explore":"探索"}[t["ruleGroup"]]+t["ruleRole"],"modelRole":m["role"] if m["group"]!="explore" else None,"modelGroup":m["group"],"parentId":m["parentId"]} for m,t in ordered}

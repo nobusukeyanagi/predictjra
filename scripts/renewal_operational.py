@@ -22,7 +22,10 @@ MAX_CACHE_BYTES=192*1024*1024
 def allowed(state,config):
     n=state["round"]
     limit=config.get("pauseAfterRound")
-    return type(n) is int and n>=201 and config.get("renewalOperationalReady") is True and config.get("renewalRuleV2Pending") is not True and (limit is None or (type(limit) is int and n<=limit))
+    if type(n) is not int or n<201:return False
+    if n>=601 and not (config.get("renewalCoevolutionReady") is True and config.get("renewalCoevolutionStartRound")==601 and config.get("renewalRuleV2Ready") is True):
+        return False
+    return config.get("renewalOperationalReady") is True and config.get("renewalRuleV2Pending") is not True and (limit is None or (type(limit) is int and n<=limit))
 
 def guard():
     state=read_json(STORE/"state.json")
@@ -74,14 +77,21 @@ def prepare():
                 seed=verify_seed(STORE,n,previous)
                 args={"parents":args["parents"],"retired":args["retired"],"rule_state":seed["ruleState"]}
             start=cfg.get("renewalSingleHeatStartRound")
-            if start is not None and n>=start:
+            if n>=601:
+                if cfg.get("renewalCoevolutionReady") is not True or cfg.get("renewalCoevolutionStartRound")!=601:
+                    raise ValueError("coevolution not enabled")
+                if n>601:
+                    from core.renewal_coevolution import validate_parents
+                    validate_parents(args["parents"])
+                args["previous_plan"]=Session(directory(n-1)).plan
+            elif start is not None and n>=start:
                 from core.renewal_operational_v2 import single_inputs
                 args=single_inputs(args,n,start)
             elif len(args["parents"]["score"])!=3:raise ValueError("single lineage cannot silently revert")
             plan=make_v2_plan(n,source_commit=data["sourceCommit"],raw_commit=commit,years=data["years"],
                               runtime=identity(ROOT),incumbent_event=current,root=ROOT,cache=ROOT/".ci-renewal-cache"/"generation",
                               seen_models=seen_models,seen_theories=seen_theories,code_commit=commit,started_at=started,
-                              allocation_previous=previous if cfg.get('renewalAllocationStartRound') is not None and n>=cfg['renewalAllocationStartRound'] else None,**args)
+                              allocation_previous=previous if n>=601 or (cfg.get('renewalAllocationStartRound') is not None and n>=cfg['renewalAllocationStartRound']) else None,**args)
         else:
             plan=make_plan(n,source_commit=data["sourceCommit"],raw_commit=commit,years=data["years"],
                            runtime=identity(ROOT),seen_models=seen_models,seen_theories=seen_theories,
@@ -93,6 +103,9 @@ def prepare():
         session=Session(d,plan)
     plan=session.plan
     start=read_json(ROOT/"scripts/research_maintenance.json").get("renewalSingleHeatStartRound")
+    from core.renewal_coevolution_plan import VERSION as COEVOLUTION_VERSION
+    if (n>=601)!=(plan["layout"].get("version")==COEVOLUTION_VERSION):
+        raise ValueError("frozen plan coevolution mode mismatch")
     if (start is not None and n>=start)!=(len(plan["parents"]["score"])==1):
         raise ValueError("frozen plan lineage does not match configured mode")
     if plan["round"]!=n or plan["runtime"]!=identity(ROOT):

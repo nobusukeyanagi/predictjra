@@ -58,8 +58,8 @@ class PlanBridge(unittest.TestCase):
         self.assertEqual(p["generationEvidence"]["novelty"]["accepted"],77)
         self.assertEqual(validate_plan(p),p)
         self.assertEqual(self.make(),p)
-    def test_boundary_disabled(self):
-        with self.assertRaisesRegex(ValueError,"maintenance hold"):
+    def test_missing_workers(self):
+        with self.assertRaisesRegex(ValueError,"missing candidate/control worker"):
             merge(self.make(),[],{})
 
     def test_tampered_plan(self):
