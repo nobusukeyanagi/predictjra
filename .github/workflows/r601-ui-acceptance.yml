@@ -1,0 +1,48 @@
+name: R601 画面隔離検証
+# Separately rerunnable browser check; never deploy or restart research.
+on:
+  push:
+    branches: [r601-coevolution]
+    paths:
+      - '.github/workflows/r601-ui-acceptance.yml'
+      - '.github/pages/**'
+      - 'scripts/core/**'
+      - 'scripts/test_renewal_coevolution_public.py'
+      - 'scripts/build_lab_dashboard.py'
+      - 'scripts/test_browser.cjs'
+      - 'logic-lab.*'
+permissions:
+  contents: read
+concurrency:
+  group: r601-ui-acceptance
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.18'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Run Pages preflight and isolated production build
+        run: |
+          bash .github/pages/preflight.sh
+          PYTHONPATH=scripts python scripts/test_renewal_coevolution_public.py
+          bash .github/pages/build.sh
+      - name: Browser regressions for old and new layouts
+        run: |
+          CHROME_BIN="$(command -v google-chrome || command -v chromium || true)"
+          test -n "$CHROME_BIN"
+          CHROME_BIN="$CHROME_BIN" node scripts/test_browser.cjs _site
