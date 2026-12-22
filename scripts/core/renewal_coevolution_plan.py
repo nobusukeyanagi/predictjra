@@ -1,0 +1,246 @@
+"""R601 plan adapter. Existing v2 envelopes and workers, new model/rule layout.
+
+This module does not enable the coordinator or change maintenance settings.
+The preceding confirmed boundary remains the only source of model/rule scores.
+"""
+from copy import deepcopy
+from functools import lru_cache
+import math
+
+from . import renewal_coevolution as policy
+from .renewal_generation import model_id, theory_id, initial_rule
+from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES
+from .renewal_rule_policy import rule_id, model_originality, sample_races
+
+VERSION = "renewal-coevolution-layout-v1"
+
+
+def build_layout(n, models, banks):
+    if n < policy.START:
+        raise ValueError("invalid coevolution round")
+    expected = [(role, i) for role in ROLES for i in range(policy.PARENT_COUNTS[role])]
+    if [(m["role"], m["parentSlot"]) for m in models[:6]] != expected:
+        raise ValueError("invalid retained order")
+    extra = 2
+    for i, m in enumerate(models):
+        if model_id(m["model"]) != m["modelIdentity"]:
+            raise ValueError("model identity mismatch")
+        if i < 6:
+            if m["group"] != "maintain" or m["origin"] != "retained" or not m["parentId"]:
+                raise ValueError("invalid retained model")
+        elif i < 11:
+            if m["group"] == "cultivate":
+                if m["role"] != policy.CULTIVATION_ROLES[i-6] or m["origin"] != "cultivation" or not m["parentId"]:
+                    raise ValueError("invalid cultivation slot")
+            elif m["group"] == "explore" and m["role"] == str(extra):
+                extra += 1
+            else:
+                raise ValueError("invalid vacant slot")
+        elif m["group"] != "explore" or m["role"] != "1":
+            raise ValueError("missing normal explorer")
+        if m["group"] == "explore" and (m["origin"] not in ("new", "retained", "cultivation") or
+            (m["parentId"] is None) != (m["origin"] == "new")):
+            raise ValueError("invalid exploration provenance")
+    result = policy.build_theories(models, banks)
+    shared = [[r for r in banks[m["modelIdentity"]] if r["scope"] == "common"] for m in models]
+    if any(b != shared[0] for b in shared):
+        raise ValueError("inconsistent common bank metadata")
+    return {"version": VERSION, "round": n, "heat": "A", "models": result,
+            "ruleBank": deepcopy(shared[0]), "modelBanks": deepcopy(banks),
+            "theoryCount": 144,
+            "categoryCounts": {g: 12*sum(m["group"] == g for m in models)
+                               for g in ("maintain", "improve", "cultivate", "explore")},
+            "commonRuleVersion": fingerprint([r["id"] for r in shared[0]])}
+
+
+def make_tasks(layout, parents):
+    retained = policy.validate_parents(parents)
+    tasks = {m["modelIdentity"]: {"model": deepcopy(m["model"]), "theories": deepcopy(m["theories"]),
+                                  "candidate": True} for m in layout["models"]}
+    refs = {}
+    for r in ROLES:
+        for p in parents[r]:
+            mid = model_id(p)
+            t = theory_id(p, initial_rule(p))
+            if t not in {x["id"] for x in tasks[mid]["theories"]}:
+                raise ValueError("retained source rule absent")
+            refs[mid] = {"id": p["id"], "theory": t}
+    if retained != {m["modelIdentity"] for m in layout["models"][:6]}:
+        raise ValueError("retained task mismatch")
+    return tasks, refs
+
+
+def validate_payload(p):
+    layout = p["layout"]
+    models = [{k:v for k,v in m.items() if k != "theories"} for m in layout["models"]]
+    if build_layout(p["round"], models, layout["modelBanks"]) != layout:
+        raise ValueError("coevolution layout mismatch")
+    tasks, refs = make_tasks(layout, p["parents"])
+    if tasks != p["tasks"] or refs != p["parentRefs"] or list(tasks) != p["taskOrder"]:
+        raise ValueError("coevolution tasks mismatch")
+    evidence = p["generationEvidence"]
+    if evidence["previousRound"] != p["round"]-1 or evidence["novelty"]["kind"] != "research-prediction-novelty-v1":
+        raise ValueError("missing coevolution generation evidence")
+    if evidence["novelty"]["accepted"] != 77:  # 5 common + 12*6 local
+        raise ValueError("incomplete rule novelty coverage")
+    return p
+
+
+def previous_rows(previous, previous_plan):
+    if (previous["round"] != previous_plan["round"] or previous["planDigest"] != fingerprint(previous_plan)
+        or previous["planIdentity"] != previous_plan["identity"]):
+        raise ValueError("previous boundary not bound to its plan")
+    rows = previous["ranked"]
+    policy.histories(rows)
+    expected = {t["id"]:(m["modelIdentity"],t["ruleId"]) for m in previous_plan["layout"]["models"] for t in m["theories"]}
+    if {r["id"]:(r["modelId"],r["ruleId"]) for r in rows} != expected:
+        raise ValueError("previous candidate history mismatch")
+    common = [r["id"] for r in previous_plan["layout"]["ruleBank"]]
+    return rows, common
+
+
+class MigrationDistance:
+    """R600 frozen common-rule predictions, recomputed only when necessary."""
+    def __init__(self, plan, previous, root, cache):
+        self.plan, self.root, self.cache = plan, root, cache
+        self.rows, self.common = previous_rows(previous, plan)
+        self.by_model = policy.histories(self.rows)
+        self.models = {m["modelIdentity"]:m for m in plan["layout"]["models"]}
+        self.coverage = None
+        self.evidence = {}
+
+    @lru_cache(None)
+    def vectors(self, mid):
+        from .renewal_worker import evaluate_model
+        from select_renewal_parents import encode
+        m = self.models[mid]
+        ts = [t for t in m["theories"] if t["ruleId"] in self.common]
+        w = evaluate_model(m["model"], ts, source_commit=self.plan["sourceCommit"],
+                           raw_commit=self.plan["rawCommit"], years=RESEARCH_YEARS,
+                           root=self.root, cache=self.cache)
+        if self.coverage is None:
+            self.coverage = w["coverage"]
+        if w["coverage"] != self.coverage:
+            raise ValueError("migration coverage mismatch")
+        old = {r["id"]:r for r in self.by_model[mid]}
+        result = {}
+        for t in ts:
+            record = w["records"][t["id"]]
+            if any(record["yearly"][str(y)] != old[t["id"]]["yearly"][str(y)] for y in RESEARCH_YEARS):
+                raise ValueError("migration research replay differs from R600")
+            result[t["ruleId"]] = encode([p for y in RESEARCH_YEARS for p in record["predictions"][str(y)]])
+        return result
+
+    @lru_cache(None)
+    def pair(self, a, b):
+        from select_renewal_parents import structural, rule_difference
+        x, y = self.vectors(a), self.vectors(b)
+        st, parts = structural(self.models[a]["model"]["structure"], self.models[b]["model"]["structure"])
+        distances = [rule_difference(x[k],y[k]) for k in self.common]
+        pred = math.fsum(distances)/len(distances)
+        value = model_originality(st,pred)
+        self.evidence[a+":"+b] = {"structure":st,"classes":parts,"rules":distances,"prediction":pred,"distance":value}
+        return value
+
+    def __call__(self, a, b):
+        return self.pair(*sorted((a["modelId"],b["modelId"])))
+
+
+class Novelty:
+    """Non-equivalence on real research predictions; sample proof or full fallback.
+
+    A common rule differs from each reference on at least one of the twelve
+    models. A local rule must differ on its own model. No judgment races enter.
+    """
+    def __init__(self, models, source, raw, root, cache):
+        self.models = {m["modelIdentity"]:m["model"] for m in models}
+        self.source,self.raw,self.root,self.cache = source,raw,root,cache
+        self.coverage = None
+        self.rules = {}
+        self.accepted = 0
+        self.tests = 0
+
+    @lru_cache(maxsize=2)
+    def stream(self, mid):
+        from .renewal_worker import evaluate_model
+        rows = []
+        w = evaluate_model(self.models[mid], [], source_commit=self.source, raw_commit=self.raw,
+                           years=RESEARCH_YEARS, root=self.root, cache=self.cache,
+                           score_capture=lambda day,r,e,h: rows.append((day,r,e,h)))
+        if self.coverage is None:
+            self.coverage = w["coverage"]
+        if self.coverage != w["coverage"]:
+            raise ValueError("novelty coverage mismatch")
+        expected = [str(r) for y in RESEARCH_YEARS for r in self.coverage[str(y)]]
+        if [str(r["raceId"]) for d,r,e,h in rows] != expected:
+            raise ValueError("novelty stream order mismatch")
+        sample = {str(r) for ids in sample_races(self.coverage).values() for r in ids}
+        return rows,[i for i,r in enumerate(expected) if r in sample]
+
+    @lru_cache(maxsize=512)
+    def vectors(self, mid, key, full):
+        from .renewal_worker import predict_rules
+        from select_renewal_parents import encode
+        rows, sample = self.stream(mid)
+        picks = []
+        for i in range(len(rows)) if full else sample:
+            d,r,e,h = rows[i]
+            p = predict_rules(self.models[mid], [self.rules[key]], d,r,e,h)[0]
+            picks.append([*p["axes"],*p["opponents"]])
+        return encode(picks)
+
+    def __call__(self, model, candidate, references):
+        from select_renewal_parents import rule_difference
+        a = rule_id(candidate)
+        self.rules[a] = candidate
+        mids = [model_id(model)] if model is not None else list(self.models)
+        for ref in references:
+            b = rule_id(ref)
+            self.rules[b] = ref
+            self.tests += 1
+            if a == b:
+                return False
+            if any(rule_difference(self.vectors(m,a,False),self.vectors(m,b,False)) > 0 for m in mids):
+                continue
+            if not any(rule_difference(self.vectors(m,a,True),self.vectors(m,b,True)) > 0 for m in mids):
+                return False
+        self.accepted += 1
+        return True
+
+    def evidence(self):
+        if self.coverage is None:
+            raise ValueError("no verified novelty stream")
+        return {"kind":"research-prediction-novelty-v1","accepted":self.accepted,"tests":self.tests,
+                "coverage":fingerprint(self.coverage),"sample":fingerprint(sample_races(self.coverage))}
+
+
+def make_payload(n, parents, *, previous, previous_plan, rule_state, source_commit, raw_commit, years,
+                 runtime, incumbent_event, root, cache, seen_models=(), retired=None):
+    from .renewal_rule_state_v2 import inputs
+    rows,common = previous_rows(previous,previous_plan)
+    if n != previous["round"]+1 or n < policy.START:
+        raise ValueError("invalid preceding coevolution boundary")
+    migration = None
+    if n == policy.START:
+        migration = MigrationDistance(previous_plan,previous,root,cache)
+        parents = policy.select_retained(rows,migration)
+    else:
+        policy.validate_parents(parents)
+        if parents != previous["parents"]:
+            raise ValueError("parents must come from confirmed preceding boundary")
+    cultivation = policy.next_cultivation(n,parents,rows)
+    models = policy.generate_models(n,parents,cultivation,seen_models=seen_models)
+    novelty = Novelty(models,source_commit,raw_commit,root,cache)
+    banks = policy.generate_rule_banks(n,models,rows,common,novelty=novelty)
+    layout = build_layout(n,models,banks["modelBanks"])
+    tasks, refs = make_tasks(layout,parents)
+    prior = inputs(rule_state,n)
+    evidence = {"previousRound":previous["round"],"previousPlan":previous_plan["identity"],
+                "previousBoundary":fingerprint(previous),"novelty":novelty.evidence(),
+                "commonSources":banks["commonSources"],"commonMeanScores":banks["commonMeanScores"],
+                "migrationPairs":migration.evidence if migration else None}
+    return {"layout":layout,"source":source_commit,"raw":raw_commit,"years":list(years),
+            "runtime":runtime,"incumbentEvent":deepcopy(incumbent_event),"parents":deepcopy(parents),
+            "retired":deepcopy(retired or {"A":[]}),"tasks":tasks,"parentRefs":refs,"taskOrder":list(tasks),
+            "seedParents":{"parents":prior["parents"],"parentIds":{r:rule_id(prior["parents"][r]) for r in ROLES}},
+            "generationEvidence":evidence,"productionPromoted":False}

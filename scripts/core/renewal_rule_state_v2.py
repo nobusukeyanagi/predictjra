@@ -69,18 +69,25 @@ def advance(state, plan, result, *, allow_qualified=False):
         raise ValueError("wrong seed parents")
     if any(rule_id(plan["seedParents"]["parents"][r]) != prior["parentIds"][r] for r in ROLES):
         raise ValueError("wrong seed parent rules")
-    from .renewal_rule_round_v2 import build_layout
-    rebuilt = build_layout(n,[{k:v for k,v in m.items() if k!="theories"} for m in layout["models"]],layout["ruleBank"],single=single)
-    if rebuilt != layout or result["planDigest"] != fingerprint(plan):
-        raise ValueError("plan mismatch")
-    ranked=plan.get("rankedRuleIds")
-    retained_count=ranked_rule_counts(n)[0] if ranked is not None else 3
-    retained = layout["ruleBank"][:retained_count]
-    if [r["id"] for r in retained] != (ranked[:retained_count] if ranked is not None else [prior["parentIds"][r] for r in ROLES]):
-        raise ValueError("retained rule mismatch")
-    old_ids = {r["id"] for r in prior["previousBank"]}
-    if any(r["id"] in old_ids for r in layout["ruleBank"][retained_count:]):
-        raise ValueError("duplicate previous rule")
+    from .renewal_coevolution_plan import VERSION as COEVOLUTION_VERSION
+    if layout.get("version")==COEVOLUTION_VERSION:
+        from .renewal_coevolution_boundary import validate_selection
+        if not single or result["planDigest"]!=fingerprint(plan):
+            raise ValueError("coevolution plan mismatch")
+        validate_selection(plan,result)
+    else:
+        from .renewal_rule_round_v2 import build_layout
+        rebuilt = build_layout(n,[{k:v for k,v in m.items() if k!="theories"} for m in layout["models"]],layout["ruleBank"],single=single)
+        if rebuilt != layout or result["planDigest"] != fingerprint(plan):
+            raise ValueError("plan mismatch")
+        ranked=plan.get("rankedRuleIds")
+        retained_count=ranked_rule_counts(n)[0] if ranked is not None else 3
+        retained = layout["ruleBank"][:retained_count]
+        if [r["id"] for r in retained] != (ranked[:retained_count] if ranked is not None else [prior["parentIds"][r] for r in ROLES]):
+            raise ValueError("retained rule mismatch")
+        old_ids = {r["id"] for r in prior["previousBank"]}
+        if any(r["id"] in old_ids for r in layout["ruleBank"][retained_count:]):
+            raise ValueError("duplicate previous rule")
     expected = {t["id"]:t for m in layout["models"] for t in m["theories"]}
     ranked = result["ranked"]
     if result["candidateCount"] != layout["theoryCount"] or len(ranked) != layout["theoryCount"] or {r["id"] for r in ranked} != set(expected):

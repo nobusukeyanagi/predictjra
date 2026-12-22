@@ -13,6 +13,8 @@ def persist(store,bundle,maintenance):
     n=bundle["round"];limit=maintenance.get("pauseAfterRound")
     if maintenance.get("renewalOperationalReady") is not True or (limit is not None and (type(limit) is not int or n>limit)):
         raise ValueError("maintenance hold")
+    if n>=601 and not (maintenance.get("renewalCoevolutionReady") is True and maintenance.get("renewalCoevolutionStartRound")==601 and maintenance.get("renewalRuleV2Ready") is True):
+        raise ValueError("coevolution maintenance hold")
     state=read_json(store/"state.json");production=read_json(store/"promotion"/"production.json")
     validate(bundle,state,production)
     rp=store/"rounds"/str(n);session=store/"renewal_sessions"/str(n)

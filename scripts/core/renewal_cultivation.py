@@ -48,3 +48,35 @@ def cultivation_sources(round_no, parents, boundary):
         if challenger["researchScore"] > cultivation[role]["researchScore"]:
             cultivation[role] = challenger
     return {r: cultivation[r] for r in CULTIVATION_ROLES if r in cultivation}
+
+
+def coevolution_sources(round_no, parents, rows):
+    """R601+ rotation shared by the numerical planner and stdlib dashboard.
+
+    The caller supplies the complete, verified preceding ranking and six
+    retained sources. Compare model IDs rather than individual rule IDs.
+    """
+    from .renewal_layout import CULTIVATION_ROLES,ROLES
+    if round_no<601 or {r:len(parents[r]) for r in ROLES}!={"score":1,"stability":2,"expansion":3}:
+        raise ValueError("invalid coevolution sources")
+    occupied={p["modelId"] for role in ROLES for p in parents[role]}
+    reps={}
+    for row in sorted(rows,key=lambda r:(-r["researchScore"],r["id"])):
+        reps.setdefault(row["modelId"],row)
+    if len(reps)!=12 or len(occupied)!=6 or not occupied<=set(reps):
+        raise ValueError("incomplete coevolution model allocation")
+    available=[r for mid,r in reps.items() if mid not in occupied]
+    result={}
+    for row in available:
+        if row["group"]=="cultivate":
+            slot=row["role"]
+            if slot not in CULTIVATION_ROLES or slot in result:raise ValueError("invalid cultivation slot")
+            result[slot]=row
+    explorers=sorted((r for r in available if r["group"]=="explore"),key=lambda r:(int(r["role"]),r["id"]))
+    vacant=[r for r in CULTIVATION_ROLES if r not in result]
+    if vacant:
+        for slot,row in zip(vacant,explorers):result[slot]=row
+    elif explorers:
+        slot=CULTIVATION_ROLES[(round_no-601-1)%5]
+        if explorers[0]["researchScore"]>result[slot]["researchScore"]:result[slot]=explorers[0]
+    return {r:result[r] for r in CULTIVATION_ROLES if r in result}

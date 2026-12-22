@@ -89,3 +89,38 @@ assert type(d["renewalOperationalReady"]) is bool
 print("PASS staged renewal UI policy, legacy history and maintenance guard")
 
 assert re.findall(r'<strong class="lab-cycle-count">([^<]+)</strong>',html)==["継承36理論","進化36理論","育成60理論","探索12理論"]
+
+# R601 planned policy is explicitly labeled; only verified plans or boundaries
+# may show completed policy history. Never renumber the old model table.
+assert 'id="lab-policy-history-coevolution" data-policy-round="601" hidden' in history
+assert "R601　モデル・ルールの共進化方式へ移行" in history
+assert 'id="lab-policy-rules-coevolution" hidden' in policy
+assert 'id="lab-policy-planned-note" hidden' in policy and 'id="lab-parent-planned-note"' in html
+assert 'coevolutionPlannedStart' in js and 'hidden=!actualCoevolution' in js
+assert all(t in policy for t in ("固有継承1ルール","固有進化3ルール","共通進化2ルール","固有探索3ルール","共通探索3ルール"))
+assert "継承モデルは1～72" in policy
+assert "継承72理論" in js and "前回の全12モデル" in js and "計6モデル" in js
+
+# Standard-library-only public model list; no numerical worker imports.
+from build_lab_dashboard import previous_models
+from core.renewal_cultivation import coevolution_sources
+rows=[]
+for i in range(12):
+    group="maintain" if i<6 else "cultivate" if i<11 else "explore"
+    role="score" if i<6 else chr(65+i-6) if i<11 else "1"
+    for j in range(12):
+        rows.append({"id":f"{i}-{j}","modelId":str(i),"group":group,"role":role,
+                     "number":12*i+j+1,"researchScore":100+i+j/100,"validationScore":70+j})
+reps={r["modelId"]:r for r in rows}
+parents={"score":[reps["0"]],"stability":[reps["1"],reps["6"]],"expansion":[reps["2"],reps["7"],reps["3"]]}
+choices=coevolution_sources(602,parents,rows)
+assert len(choices)==4 and choices["A"]["modelId"]=="11"
+labels={r["id"]:f'R601-{r["number"]:02d}' for r in rows}
+models=previous_models({"ranked":rows},parents,choices,labels)
+assert len(models)==12
+assert [m["theoryNumber"] for m in models]==[f"R601-{12*i+12:02d}" for i in range(12)]
+by_model={m["modelId"]:m for m in models}
+assert by_model["6"]["status"]==by_model["7"]["status"]=="promoted"
+assert by_model["11"]["status"]=="promoted" and by_model["11"]["nextGroup"]=="cultivate"
+assert by_model["4"]["status"]=="retired" and by_model["8"]["status"]=="continued"
+print("PASS R601 public model layout, promotion, retirement, scope and numbering")

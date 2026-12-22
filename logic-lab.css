@@ -136,3 +136,8 @@
 
 /* Selected theory follows its row. */
 .lab-candidate-table tbody tr.lab-candidate-selected td{background:var(--lab-table-period-fill)}
+
+/* R601: three model categories, same compact table and flow styling. */
+.lab-cycle-categories.lab-cycle-coevolution{grid-template-columns:repeat(3,minmax(0,1fr))}
+.lab-parent-table strong.lab-parent-changed{color:#c62828}
+@media(max-width:640px){.lab-cycle-categories.lab-cycle-coevolution{gap:4px}.lab-cycle-coevolution .lab-policy-block{padding-inline:3px}}

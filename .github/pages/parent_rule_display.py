@@ -7,7 +7,7 @@ from pathlib import Path
 from core.renewal_envelope import read_envelope
 from core.renewal_rule_policy import rule_id
 from core.renewal_layout import period_research_score,ROLES,fingerprint,model_count,CULTIVATION_START,CULTIVATION_ROLES,ranked_rule_counts
-from core.renewal_cultivation import cultivation_sources as fixed_sources
+from core.renewal_cultivation import cultivation_sources as fixed_sources,coevolution_sources
 
 ROOT=Path(__file__).resolve().parents[2]
 STORE=ROOT/"data/history_cache/continuous_lab"
@@ -150,6 +150,45 @@ def previous_models(plan,boundary,sources):
                      "status":status,"nextGroup":target})
     return rows
 
+COEVOLUTION_LAYOUT="renewal-coevolution-layout-v1"
+
+def annotate_coevolution(renewal,n,plan,boundary,store):
+    """Use the real next selection, including R600→R601's six-parent migration."""
+    parents=boundary["parents"]
+    active_path=store/"renewal_sessions"/str(n+1)/"plan.json.gz"
+    if active_path.exists():
+        active=read_envelope(active_path)
+        if (active["round"]!=n+1 or active["layout"]["version"]!=COEVOLUTION_LAYOUT
+            or active["identity"]!=fingerprint({k:v for k,v in active.items() if k!="identity"})):
+            raise ValueError("invalid active coevolution plan")
+        if n>=601 and active["parents"]!=parents:raise ValueError("next coevolution parents changed")
+        parents=active["parents"]
+    elif n<601:
+        raise ValueError("R601 display requires a real frozen migration plan")
+    if {r:len(parents[r]) for r in ROLES}!={"score":1,"stability":2,"expansion":3}:
+        raise ValueError("incomplete six-parent selection")
+    choices=coevolution_sources(n+1,parents,boundary["ranked"])
+    expected=previous_models(plan,{**boundary,"parents":parents},choices)
+    published=renewal.get("previousModels",[])
+    if [{k:r.get(k) for k in e} for r,e in zip(published,expected)]!=expected or len(published)!=len(expected):
+        raise ValueError("published coevolution model representatives differ")
+    # Verify each role/source identity and preserve prior rule numbers. The
+    # three compatibility rule-state keys intentionally have no public table.
+    if renewal.get("parentRules"):raise ValueError("legacy parent rules exposed in coevolution")
+    for role in ROLES:
+        rows=renewal["parents"][role]
+        if [(x["id"],x["modelId"]) for x in rows]!=[(p["id"],p["modelId"]) for p in parents[role]]:
+            raise ValueError("published coevolution parent mismatch")
+        old={p["modelId"] for group in plan["parents"].values() for p in group}
+        for row in rows:row["changed"]=row["modelId"] not in old
+    if n>=601:
+        prior=read_envelope(store/"renewal_sessions"/str(n-1)/"boundary.json.gz")
+        prior_sources=coevolution_sources(n,plan["parents"],prior["ranked"])
+        actual={m["role"]:m["parentId"] for m in plan["layout"]["models"] if m["group"]=="cultivate"}
+        if actual!={r:e["id"] for r,e in prior_sources.items()}:
+            raise ValueError("completed coevolution cultivation lineage mismatch")
+    print("PASS coevolution parent and cultivation sources",n+1,len(choices))
+
 def annotate_pools(data,store=STORE):
     renewal=data.get("renewal") or {}
     start=renewal.get("allocationStart")
@@ -157,6 +196,9 @@ def annotate_pools(data,store=STORE):
     n=data["history"][-1]["round"]
     if n+1<start:return
     plan,boundary=completed_session(store,n)
+    if renewal.get("coevolutionStart")==601:
+        annotate_coevolution(renewal,n,plan,boundary,store)
+        return
     sources=cultivation_sources(boundary) if n+1<CULTIVATION_START else fixed_sources(n+1,boundary["parents"],boundary)
     renewal["previousModels"]=previous_models(plan,boundary,sources)
     previous_sources=[]
