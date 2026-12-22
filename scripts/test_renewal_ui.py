@@ -98,8 +98,8 @@ assert 'id="lab-policy-rules-coevolution" hidden' in policy
 assert 'id="lab-policy-planned-note" hidden' in policy and 'id="lab-parent-planned-note"' in html
 assert 'coevolutionPlannedStart' in js and 'hidden=!actualCoevolution' in js
 assert all(t in policy for t in ("固有継承1ルール","固有進化3ルール","共通進化2ルール","固有探索3ルール","共通探索3ルール"))
-assert "継承モデルは1～72" in policy
-assert "継承72理論" in js and "前回の全12モデル" in js and "計6モデル" in js
+assert "継承モデルは1～36、進化モデルは37～72" in policy
+assert "継承36理論" in js and "進化36理論" in js and "前回の全12モデル" in js and "計6モデル" in js
 
 # Standard-library-only public model list; no numerical worker imports.
 from build_lab_dashboard import previous_models

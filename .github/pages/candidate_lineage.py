@@ -7,7 +7,7 @@ from core.renewal_cultivation import cultivation_sources as fixed_sources,coevol
 from public_identifiers import theory_label
 from parent_rule_display import cultivation_sources,COEVOLUTION_LAYOUT
 from core.renewal_rule_public_v2 import candidate_slots
-from build_lab_dashboard import theory_numbers
+from build_lab_dashboard import theory_numbers, category_check_medians
 
 ROOT=Path(__file__).resolve().parents[2]
 STORE=ROOT/"data/history_cache/continuous_lab"
@@ -62,7 +62,27 @@ def coevolution_meta(plan,public,previous,previous_public):
             meta[key]=(t["number"],fields)
     return meta
 
+def display_history_medians(data,store):
+    """Split the public R601+ model groups without changing canonical scores."""
+    for h in data.get("history",[]):
+        n=h["round"]
+        if n<601:
+            continue
+        folder=store/"rounds"/str(n)
+        public=read(folder/"plan.json")
+        slots=candidate_slots(public)
+        report=read(folder/"report.json")
+        categories={key:("improve" if slot["modelGroup"]=="maintain" and slot["modelRole"]=="expansion" else slot["modelGroup"])
+                    for key,slot in slots.items()}
+        counts={key:list(categories.values()).count(key) for key in ("maintain","improve","cultivate","explore")}
+        if counts["maintain"]!=36 or counts["improve"]!=36 or len(categories)!=144:
+            raise ValueError("invalid coevolution display categories")
+        display_report={**report,"ranked":[{**row,"category":categories[row["id"]]} for row in report["ranked"]]}
+        h["displayCategoryCheckMedians"]=category_check_medians(display_report,{**public,"categoryCounts":counts,"categories":categories})
+
+
 def enrich(data,store=STORE):
+    display_history_medians(data,store)
     comparison=data.get("comparison") or {}
     candidates=comparison.get("candidates") or []
     if not candidates:return

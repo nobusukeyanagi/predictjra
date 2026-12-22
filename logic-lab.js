@@ -59,7 +59,8 @@ const ALLOCATION_GROUPS=[...RENEWAL_GROUPS.slice(0,2),['cultivate','育成',CHAR
 const ALL_RESEARCH_GROUPS=[...RESEARCH_GROUPS,...ALLOCATION_GROUPS];
 const RESEARCH_CATEGORY_LABELS=Object.fromEntries(ALL_RESEARCH_GROUPS.map(([key,label])=>[key,label]));
 const RESEARCH_CATEGORY_COLORS=Object.fromEntries(ALL_RESEARCH_GROUPS.map(([key,,color])=>[key,color]));
-const groupsFor=d=>{const rows=d?.comparison?.candidates||[];return rows.some(c=>c.ruleLabel||c.category==='cultivate')?ALLOCATION_GROUPS.filter(([key])=>rows.some(c=>c.category===key)):rows.some(c=>RENEWAL_GROUPS.some(([key])=>key===c.category))?RENEWAL_GROUPS:RESEARCH_GROUPS;};
+const displayModelGroup=c=>{const key=c.modelGroup||c.category;return c.ruleScope&&key==='maintain'&&c.modelRole==='expansion'?'improve':key;};
+const groupsFor=d=>{const rows=d?.comparison?.candidates||[];return rows.some(c=>c.ruleLabel||c.category==='cultivate')?ALLOCATION_GROUPS.filter(([key])=>rows.some(c=>displayModelGroup(c)===key)):rows.some(c=>RENEWAL_GROUPS.some(([key])=>key===displayModelGroup(c)))?RENEWAL_GROUPS:RESEARCH_GROUPS;};
 let data=null,showAll=false,historyMode=0,busy=false,distributionMetric='research';
 function kpi(label,value){const div=node('div',null,'lab-kpi');div.append(node('span',label),node('strong',value));return div;}
 const CANDIDATE_ROLE_LABELS={score:'高評価',stability:'安定性',expansion:'独自性'};
@@ -78,7 +79,7 @@ function candidateEntries(d){
    candidateMetric(c,d,'research'),null,
    candidateMetric(c,d,'validation'),null,
    candidateMetric(c,d,'overall'),null,
-   RESEARCH_CATEGORY_LABELS[c.modelGroup||c.category]||null,(CANDIDATE_ROLE_LABELS[c.modelRole]?(CANDIDATE_ROLE_LABELS[c.modelRole]+(c.ruleScope&&c.modelRole!=='score'&&Number.isInteger(c.parentSlot)?String(c.parentSlot+1):'')):null)||(c.modelGroup==='cultivate'&&c.modelRole?(/^[A-E]$/.test(c.modelRole)?c.modelRole:c.modelRole+'位'):null),
+   RESEARCH_CATEGORY_LABELS[displayModelGroup(c)]||null,(CANDIDATE_ROLE_LABELS[c.modelRole]?(CANDIDATE_ROLE_LABELS[c.modelRole]+(c.ruleScope&&c.modelRole!=='score'&&Number.isInteger(c.parentSlot)?String(c.parentSlot+1):'')):null)||(c.modelGroup==='cultivate'&&c.modelRole?(/^[A-E]$/.test(c.modelRole)?c.modelRole:c.modelRole+'位'):null),
    c.ruleLabel||(CANDIDATE_RULE_GROUP_LABELS[c.ruleGroup]?(CANDIDATE_RULE_GROUP_LABELS[c.ruleGroup]+(CANDIDATE_ROLE_LABELS[c.ruleRole]?'・'+CANDIDATE_ROLE_LABELS[c.ruleRole]:'')):null)
   ]
  }));
@@ -94,7 +95,7 @@ function compareCandidateEntries(a,b,metric=distributionMetric){
 }
 function candidateCell(c,value,column){
  if(column===7){
-  const label=node('span',value??'―'),color=(c.ruleLabel?ALLOCATION_GROUPS:RENEWAL_GROUPS).find(([key])=>key===(c.modelGroup||c.category))?.[2]||RESEARCH_CATEGORY_COLORS[c.modelGroup||c.category];
+  const label=node('span',value??'―'),color=(c.ruleLabel?ALLOCATION_GROUPS:RENEWAL_GROUPS).find(([key])=>key===displayModelGroup(c))?.[2]||RESEARCH_CATEGORY_COLORS[displayModelGroup(c)];
   if(color)label.style.color=color;
   return {content:label};
  }
@@ -128,7 +129,7 @@ function categoryGroups(d,metric='research'){
  const comparison=d.comparison||{};
  const candidates=(comparison.candidates||[]).map(c=>({...c,score:candidateMetric(c,d,metric)}));
  return groupsFor(d).map(([key,label,color])=>{
-  const items=candidates.filter(c=>c.category===key);
+  const items=candidates.filter(c=>displayModelGroup(c)===key);
   const plotted=items.filter(c=>Number.isFinite(c.score)).sort((a,b)=>a.score-b.score);
   const len=plotted.length,mid=Math.floor(len/2);
   const median=len?(len%2?plotted[mid].score:(plotted[mid-1].score+plotted[mid].score)/2):null;
@@ -234,7 +235,7 @@ function renderCategoryDistribution(d,groups=categoryGroups(d,distributionMetric
 }
 function renderCategoryResults(d){
  const groups=categoryGroups(d,distributionMetric),keys=new Set(groups.map(g=>g.key));
- const unclassified=(d.comparison?.candidates||[]).filter(c=>!keys.has(c.category)).length;
+ const unclassified=(d.comparison?.candidates||[]).filter(c=>!keys.has(displayModelGroup(c))).length;
  const note=$('lab-category-note');note.hidden=!unclassified;note.textContent=unclassified?'区分記録なし：'+fmt(unclassified)+'理論（集計対象外）。':'';
  renderCategoryDistribution(d,groups,distributionMetric);
 }
@@ -307,7 +308,7 @@ function renderParentPools(d){
  const pools=[
   ['継承',models.filter(e=>e.group==='maintain').slice(0,3)],
   ...(d.renewal?.previousModelLayout==='coevolution'||models.filter(e=>e.group==='maintain').length===6?
-   [['継承',models.filter(e=>e.group==='maintain').slice(3,6)]]:
+   [['進化',models.filter(e=>e.group==='maintain').slice(3,6)]]:
    [['進化',models.filter(e=>e.group==='improve')]]),
   ['育成・探索',cultivation.slice(0,3)],
   ['育成・探索',cultivation.slice(3,6)]
@@ -326,7 +327,8 @@ function renderParentPools(d){
    const number=node('strong',label);
    if(e?.status==='promoted'){
     number.classList.add('lab-parent-changed');
-    const target=ALLOCATION_GROUPS.find(([key])=>key===e.nextGroup);
+    const targetGroup=e.nextGroup==='maintain'&&d.renewal?.coevolutionStart===601&&d.renewal?.parents?.expansion?.some(p=>p.modelId===e.modelId)?'improve':e.nextGroup;
+    const target=ALLOCATION_GROUPS.find(([key])=>key===targetGroup);
     number.style.color='#c62828';
     number.setAttribute('aria-label',label+' '+(target?target[1]+'に':'')+'昇格');
    }else if(e?.status==='retired'){
@@ -359,7 +361,7 @@ function renderHistory(){
   const adopted=['promoted','adopted'].includes(h.adoptionStatus);
   const decision=adopted?'採用':['not_qualified','implementation_pending','previously_adopted'].includes(h.adoptionStatus)?'不採用':['pending','comparison_pending'].includes(h.adoptionStatus)?'保留':'未判定';
   const champion=h.champion,check=historicalValidationScore(champion,data);
-  row(hb,[champion?.theoryNumber||'―',decision,scoreText(champion?.score),scoreText(check),scoreText(champion?.totalScore),...ALLOCATION_GROUPS.map(([key])=>h.round>=201?scoreText(h.categoryCheckMedians?.[key]):'―'),Number.isFinite(h.durationSeconds)&&h.durationSeconds>0?clockText(h.durationSeconds):'―'],adopted?'lab-history-adopted':null);
+  row(hb,[champion?.theoryNumber||'―',decision,scoreText(champion?.score),scoreText(check),scoreText(champion?.totalScore),...ALLOCATION_GROUPS.map(([key])=>h.round>=201?scoreText((h.displayCategoryCheckMedians||h.categoryCheckMedians)?.[key]):'―'),Number.isFinite(h.durationSeconds)&&h.durationSeconds>0?clockText(h.durationSeconds):'―'],adopted?'lab-history-adopted':null);
  });
  more.hidden=!(data?.history||[]).length;
  setToggleLabel(more,mode==='latest'?'直近ラウンド表示':mode==='all'?'全ラウンド表示':'ヒート'+mode+'表示');
@@ -511,10 +513,10 @@ function renderPolicy(d){
  oldMatrixLabels??=[...matrix.querySelectorAll('.lab-matrix-role-cell')].map(e=>e.textContent);
  modelCounts.classList.toggle('lab-cycle-coevolution',coevolution);
  if(coevolution){
-  const cards=[['継承72理論','親モデルの構造を維持','6モデル × 12ルール'],['育成60理論','新興系統を改良','5モデル × 12ルール'],['探索12理論','新規・派生モデルを生成','1モデル × 12ルール']];
+  const cards=[['継承36理論','高評価・安定性モデルを維持','3モデル × 12ルール'],['進化36理論','独自性モデルを維持','3モデル × 12ルール'],['育成60理論','新興系統を改良','5モデル × 12ルール'],['探索12理論','新規・派生モデルを生成','1モデル × 12ルール']];
   modelCounts.replaceChildren(...cards.map(([title,desc,count])=>{const box=node('div',null,'lab-policy-block');box.dataset.cycle='current';const span=node('span');span.append(document.createTextNode(desc),node('br'),document.createTextNode(count));box.append(node('strong',title,'lab-cycle-count'),span);return box;}));
   const top=node('tr'),bottom=node('tr');
-  for(const [label,colspan,rowspan] of [['ルール',1,2],['継承モデル',6,1],['育成モデル',5,1],['探索モデル',1,2]]){
+  for(const [label,colspan,rowspan] of [['ルール',1,2],['継承モデル',3,1],['進化モデル',3,1],['育成モデル',5,1],['探索モデル',1,2]]){
    const th=node('th',label);th.colSpan=colspan;th.rowSpan=rowspan;th.scope=colspan>1?'colgroup':'col';top.append(th);
   }
   for(const label of ['高評価','安定性1','安定性2','独自性1','独自性2','独自性3','A','B','C','D','E']){const th=node('th',label);th.scope='col';bottom.append(th);}
@@ -564,11 +566,11 @@ function renderPolicy(d){
   $('lab-policy-model-originality').textContent=$('lab-policy-model-originality').textContent.replace('他の2親モデル','先に選定した高評価・安定性モデル');
  }
  if(coevolution){
-  $('lab-policy-parent-update').textContent='継承6モデル・ルールを更新';
+  $('lab-policy-parent-update').textContent='継承・進化モデルとルールを更新';
   detail.replaceChildren(document.createTextNode('高評価1・安定性2・独自性3'),node('br'),document.createTextNode('固有7・共通5ルール'));
-  $('lab-policy-parent-selection').textContent='前回の全12モデル（探索を含む）から、高評価1・安定性2・独自性3の計6モデルを重複なく選定する。各モデルを12ルール中の最高研究評価理論で代表し、判定評価は選定に用いない。継承対象から外れたモデルは引退とし、育成には無条件で編入しない。';
-  $('lab-policy-model-originality').textContent='モデル構造差20%、予想差80%とする。モデル構造差は使用データ30%、評価方法30%、係数20%、学習範囲10%、学習設定10%とする。予想差は共通5ルールと研究期間の全レースを比較し、本命50%、対抗25%、相手の集合差25%とする。先に選定したモデルとの最小差を独自率（0～1）として、研究評価×独自率で独自性の3枠を順に選定する。';
-  $('lab-policy-research-program').textContent='12モデルに固有7・共通5ルールを組み合わせた144理論を検証する。最大12モデルを並列処理し、学習・検証結果を再利用する。継承モデル・ルールの更新と採用判定を行い、確定保存後は01・03の必要な処理と次回研究を独立して進める。定時起動は停止時の復旧用とする。';
+  $('lab-policy-parent-selection').textContent='前回の全12モデル（探索を含む）から、高評価1・安定性2を継承、独自性3を進化とする計6モデルを重複なく選定する。各モデルを12ルール中の最高研究評価理論で代表し、判定評価は選定に用いない。継承・進化の対象から外れたモデルは引退とし、育成には無条件で編入しない。';
+  $('lab-policy-model-originality').textContent='モデル構造差20%、予想差80%とする。モデル構造差は使用データ30%、評価方法30%、係数20%、学習範囲10%、学習設定10%とする。予想差は共通5ルールと研究期間の全レースを比較し、本命50%、対抗25%、相手の集合差25%とする。先に選定したモデルとの最小差を独自率（0～1）として、研究評価×独自率で進化の3枠を順に選定する。';
+  $('lab-policy-research-program').textContent='12モデルに固有7・共通5ルールを組み合わせた144理論を検証する。最大12モデルを並列処理し、学習・検証結果を再利用する。継承・進化モデル・ルールの更新と採用判定を行い、確定保存後は01・03の必要な処理と次回研究を独立して進める。定時起動は停止時の復旧用とする。';
  }
  const activeYears=d.renewal?.researchYears||[2020,2021,2022,2023,2024];
  const policy=$('lab-policy-research-years');if(policy)policy.textContent='研究期間｜'+Math.min(...activeYears)+'～'+(validationStart(d)-1)+'年';
