@@ -1,0 +1,139 @@
+name: 08 R606 隔離検証
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r606-isolated-verification.yml'
+permissions:
+  contents: read
+concurrency:
+  group: predictjra-r606-isolated-verification
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.18'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Verify R605 hold and contracts
+        run: |
+          python scripts/test_renewal_stability_policy.py
+          python scripts/test_renewal_stability_real.py inspect "$RUNNER_TEMP/r606"
+      - name: Generate isolated R606 plan
+        id: plan
+        run: python scripts/test_renewal_stability_real.py prepare "$RUNNER_TEMP/r606"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r606-plan
+          path: |
+            ${{ runner.temp }}/r606/session/plan.json.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r606-plan-summary
+          path: ${{ runner.temp }}/r606/plan-summary.json
+          if-no-files-found: error
+  workers:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.18'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - uses: actions/download-artifact@v8
+        with:
+          name: r606-plan
+          path: ${{ runner.temp }}/r606/session
+      - name: Evaluate isolated model
+        env:
+          MODEL: ${{ matrix.model }}
+        run: python scripts/test_renewal_stability_real.py worker "$RUNNER_TEMP/r606" --model "$MODEL"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r606-worker-${{ matrix.model }}
+          path: ${{ runner.temp }}/r606/session/workers/*.json.gz
+          if-no-files-found: error
+  control:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.18'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - uses: actions/download-artifact@v8
+        with:
+          name: r606-plan
+          path: ${{ runner.temp }}/r606/session
+      - run: python scripts/test_renewal_stability_real.py control "$RUNNER_TEMP/r606"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r606-control
+          path: ${{ runner.temp }}/r606/control.json.gz
+          if-no-files-found: error
+  verify:
+    needs: [workers, control]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.18'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - uses: actions/download-artifact@v8
+        with:
+          name: r606-plan
+          path: ${{ runner.temp }}/r606/session
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: r606-worker-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/r606/session/workers
+      - uses: actions/download-artifact@v8
+        with:
+          name: r606-control
+          path: ${{ runner.temp }}/r606
+      - name: Verify 144 theories and independent replay
+        run: python scripts/test_renewal_stability_real.py finish "$RUNNER_TEMP/r606"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r606-verification-summary
+          path: ${{ runner.temp }}/r606/verification-summary.json
+          if-no-files-found: error

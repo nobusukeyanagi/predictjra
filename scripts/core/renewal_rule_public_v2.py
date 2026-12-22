@@ -26,11 +26,12 @@ def public_parent_rules(state,metrics_by_heat=None):
 
 def candidate_slots(plan):
     if plan.get("ruleMode")!="shared-v2":return {}
-    if plan.get("allocation")=="coevolution-651-local7-common5":
+    if plan.get("allocation") in ("coevolution-651-local7-common5","coevolution-651-local6-common6"):
         slots=plan["candidateSlots"]
         if set(slots)!=set(plan["specs"]) or len(slots)!=144:
             raise ValueError("invalid coevolution public slots")
-        if sum(s["ruleScope"]=="common" for s in slots.values())!=60 or sum(s["ruleScope"]=="local" for s in slots.values())!=84:
+        common=72 if plan["allocation"]=="coevolution-651-local6-common6" else 60
+        if sum(s["ruleScope"]=="common" for s in slots.values())!=common or sum(s["ruleScope"]=="local" for s in slots.values())!=144-common:
             raise ValueError("invalid public scope coverage")
         return slots
     if plan.get("allocation") in ("3321-264","3351-264","3351-156"):

@@ -50,18 +50,22 @@ def cultivation_sources(round_no, parents, boundary):
     return {r: cultivation[r] for r in CULTIVATION_ROLES if r in cultivation}
 
 
-def coevolution_sources(round_no, parents, rows):
+def coevolution_sources(round_no, parents, rows, *, stable=None):
     """R601+ rotation shared by the numerical planner and stdlib dashboard.
 
     The caller supplies the complete, verified preceding ranking and six
     retained sources. Compare model IDs rather than individual rule IDs.
     """
-    from .renewal_layout import CULTIVATION_ROLES,ROLES
+    from .renewal_layout import CULTIVATION_ROLES, ROLES, STABILITY_POLICY_START
+    # R606+ ranks representatives and runs the duel on stability. While
+    # held at R605, the public dashboard may describe the old frozen result.
+    stable = round_no >= STABILITY_POLICY_START if stable is None else stable
+    metric = "stability" if stable else "researchScore"
     if round_no<601 or {r:len(parents[r]) for r in ROLES}!={"score":1,"stability":2,"expansion":3}:
         raise ValueError("invalid coevolution sources")
     occupied={p["modelId"] for role in ROLES for p in parents[role]}
     reps={}
-    for row in sorted(rows,key=lambda r:(-r["researchScore"],r["id"])):
+    for row in sorted(rows,key=lambda r:(-r[metric],-r["researchScore"],r["id"])):
         reps.setdefault(row["modelId"],row)
     if len(reps)!=12 or len(occupied)!=6 or not occupied<=set(reps):
         raise ValueError("incomplete coevolution model allocation")
@@ -78,5 +82,5 @@ def coevolution_sources(round_no, parents, rows):
         for slot,row in zip(vacant,explorers):result[slot]=row
     elif explorers:
         slot=CULTIVATION_ROLES[(round_no-601-1)%5]
-        if explorers[0]["researchScore"]>result[slot]["researchScore"]:result[slot]=explorers[0]
+        if explorers[0][metric]>result[slot][metric]:result[slot]=explorers[0]
     return {r:result[r] for r in CULTIVATION_ROLES if r in result}

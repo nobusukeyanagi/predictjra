@@ -302,16 +302,16 @@ def round_timing(state, number, current_plan, current_round, history_durations=N
     return result
 
 
-COEVOLUTION_LAYOUT="renewal-coevolution-layout-v1"
+from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START
 
-def previous_models(boundary,parents,choices,numbers):
+def previous_models(boundary,parents,choices,numbers,*,stable=False):
     """Exact prior-round representatives, in immutable model-slot order.
 
     Promotion/retirement is a model-membership decision, not a changed rule
     ID. Display the preceding round's winning theory number and own scores.
     """
     reps={}
-    for e in sorted(boundary["ranked"],key=lambda e:(-e["researchScore"],e["id"])):
+    for e in sorted(boundary["ranked"],key=lambda e:(-e["stability"] if stable else -e["researchScore"],-e["researchScore"],e["id"])):
         reps.setdefault(e["modelId"],e)
     retained={e["modelId"] for group in parents.values() for e in group}
     cultivated={e["modelId"] for e in choices.values() if e}
@@ -333,7 +333,8 @@ def build():
     readiness=load(ROOT/"scripts/research_maintenance.json",{}) or {}
     maintenance_paused=bool(s and ((maintenance_boundary is not None and current>maintenance_boundary)
                                   or (current>=RENEWAL_FIRST_ROUND and readiness.get("renewalOperationalReady") is not True)
-                                  or (current>=601 and not (readiness.get("renewalCoevolutionReady") is True and readiness.get("renewalCoevolutionStartRound")==601 and readiness.get("renewalRuleV2Ready") is True))))
+                                  or (current>=601 and not (readiness.get("renewalCoevolutionReady") is True and readiness.get("renewalCoevolutionStartRound")==601 and readiness.get("renewalRuleV2Ready") is True))
+                                  or (current>=STABILITY_POLICY_START and not (readiness.get("renewalStabilityPolicyReady") is True and readiness.get("renewalStabilityPolicyStartRound")==STABILITY_POLICY_START))))
     rounds=[];history=[];verified_candidates=0;year_checks=0
     paths=[(int(p.name),p) for p in (STORE/"rounds").glob("*") if p.is_dir() and p.name.isdigit()]
     by_round={};first_numbers={};last_numbers={};champion_numbers={}
@@ -443,7 +444,13 @@ def build():
         candidates=[compact(x,by_round.get(n,{}).get(x["id"]) or first_numbers.get(x["id"])) for x in ranked_for_research(latest)]
         from core.renewal_rule_public_v2 import candidate_slots
         slots=candidate_slots(load(rp/"plan.json",{}) if rp else {})
+        from core.renewal_layout import RESEARCH_YEARS,five_year_stability
+        raw_by_id={r["id"]:r for r in latest["ranked"]}
         for x in candidates:
+            raw=raw_by_id[x["id"]]
+            if set(map(str,RESEARCH_YEARS))<=set(raw.get("yearly",{})):
+                try: x["stabilityScore"]=five_year_stability(raw["yearly"])
+                except (ValueError,KeyError,TypeError): pass
             x["totalScore"]=total_score(x,baseline)
             x.update(slots.get(x["id"],{}))
             if x.get("parentId"):
@@ -554,10 +561,12 @@ def build():
             from core.renewal_layout import fingerprint
             if active_plan["round"]!=current or active_plan["identity"]!=fingerprint({k:v for k,v in active_plan.items() if k!="identity"}):
                 raise ValueError("invalid active renewal plan")
-        coevolution=bool((boundary or {}).get("layoutVersion")==COEVOLUTION_LAYOUT or
-                         (active_plan or {}).get("layout",{}).get("version")==COEVOLUTION_LAYOUT)
+        coevolution=bool((boundary or {}).get("layoutVersion") in COEVOLUTION_LAYOUTS or
+                         (active_plan or {}).get("layout",{}).get("version") in COEVOLUTION_LAYOUTS)
+        stable_policy=bool((boundary or {}).get("layoutVersion")==STABILITY_LAYOUT or
+                           (active_plan or {}).get("layout",{}).get("version")==STABILITY_LAYOUT)
         if coevolution and active_plan is not None:
-            if active_plan["layout"]["version"]!=COEVOLUTION_LAYOUT:
+            if active_plan["layout"]["version"] not in COEVOLUTION_LAYOUTS:
                 raise ValueError("coevolution cannot revert")
             p=active_plan["parents"]
         single_start=readiness.get("renewalSingleHeatStartRound")
@@ -582,8 +591,10 @@ def build():
             from core.renewal_cultivation import cultivation_sources
             if coevolution:
                 from core.renewal_cultivation import coevolution_sources
-                choices=coevolution_sources(current,p,boundary["ranked"])
+                choices=coevolution_sources(current,p,boundary["ranked"],stable=stable_policy)
                 renewal["coevolutionStart"]=601
+                if stable_policy: renewal["stabilityPolicyStart"]=STABILITY_POLICY_START
+                elif current>=STABILITY_POLICY_START and readiness.get("renewalStabilityPolicyStartRound")==STABILITY_POLICY_START: renewal["stabilityPolicyPlannedStart"]=STABILITY_POLICY_START
             else:
                 choices=cultivation_sources(current,p,boundary)
                 # Publish the planned policy without presenting an unverified six-parent selection.
@@ -592,9 +603,9 @@ def build():
             numbers=by_round.get(boundary["round"],{})
             renewal["cultivationStart"]=CULTIVATION_START
             renewal["cultivationDuelSlot"]=CULTIVATION_ROLES[(current-(601 if coevolution else CULTIVATION_START))%5]
-            renewal["previousModels"]=previous_models(boundary,p,choices,numbers)
+            renewal["previousModels"]=previous_models(boundary,p,choices,numbers,stable=stable_policy)
             renewal["previousModelRound"]=boundary["round"]
-            renewal["previousModelLayout"]="coevolution" if boundary.get("layoutVersion")==COEVOLUTION_LAYOUT else "legacy"
+            renewal["previousModelLayout"]="stability" if boundary.get("layoutVersion")==STABILITY_LAYOUT else "coevolution" if boundary.get("layoutVersion") in COEVOLUTION_LAYOUTS else "legacy"
             renewal["cultivationParents"]=[]
             for role in CULTIVATION_ROLES:
                 e=choices.get(role)

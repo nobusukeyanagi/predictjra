@@ -5,6 +5,7 @@ must publish all paths in one non-force commit, checking the live hold first.
 """
 from pathlib import Path
 from .renewal_handoff import validate
+from .renewal_layout import STABILITY_POLICY_START
 from .renewal_envelope import write_envelope
 from .json_io import read_json,write_json
 
@@ -15,6 +16,8 @@ def persist(store,bundle,maintenance):
         raise ValueError("maintenance hold")
     if n>=601 and not (maintenance.get("renewalCoevolutionReady") is True and maintenance.get("renewalCoevolutionStartRound")==601 and maintenance.get("renewalRuleV2Ready") is True):
         raise ValueError("coevolution maintenance hold")
+    if n>=STABILITY_POLICY_START and not (maintenance.get("renewalStabilityPolicyReady") is True and maintenance.get("renewalStabilityPolicyStartRound")==STABILITY_POLICY_START):
+        raise ValueError("stability policy maintenance hold")
     state=read_json(store/"state.json");production=read_json(store/"promotion"/"production.json")
     validate(bundle,state,production)
     rp=store/"rounds"/str(n);session=store/"renewal_sessions"/str(n)

@@ -92,9 +92,9 @@ def prepare_records(plan,boundary,incumbent,baseline,proof):
         public_plan["ruleMode"]="shared-v2"
         report["ruleMode"]="shared-v2"
         public_plan["ruleBank"]=deepcopy(plan["layout"]["ruleBank"])
-        from .renewal_coevolution_plan import VERSION as COEVOLUTION_VERSION
-        if plan["layout"].get("version")==COEVOLUTION_VERSION:
-            public_plan["allocation"]=report["allocation"]="coevolution-651-local7-common5"
+        from .renewal_layout import COEVOLUTION_LAYOUTS, STABILITY_POLICY_START
+        if plan["layout"].get("version") in COEVOLUTION_LAYOUTS:
+            public_plan["allocation"]=report["allocation"]= ("coevolution-651-local6-common6" if n>=STABILITY_POLICY_START else "coevolution-651-local7-common5")
             public_plan["modelBanks"]=deepcopy(plan["layout"]["modelBanks"])
             public_plan["candidateSlots"]={t["id"]:{"ruleGroup":t["ruleGroup"],"ruleRole":t["ruleRole"],
                 "ruleScope":t["ruleScope"],"ruleLabel":("共通" if t["ruleScope"]=="common" else "固有")+

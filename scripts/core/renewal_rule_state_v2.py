@@ -69,8 +69,8 @@ def advance(state, plan, result, *, allow_qualified=False):
         raise ValueError("wrong seed parents")
     if any(rule_id(plan["seedParents"]["parents"][r]) != prior["parentIds"][r] for r in ROLES):
         raise ValueError("wrong seed parent rules")
-    from .renewal_coevolution_plan import VERSION as COEVOLUTION_VERSION
-    if layout.get("version")==COEVOLUTION_VERSION:
+    from .renewal_layout import COEVOLUTION_LAYOUTS, STABILITY_POLICY_START
+    if layout.get("version") in COEVOLUTION_LAYOUTS:
         from .renewal_coevolution_boundary import validate_selection
         if not single or result["planDigest"]!=fingerprint(plan):
             raise ValueError("coevolution plan mismatch")

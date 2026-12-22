@@ -109,6 +109,7 @@ jobs:
           python scripts/test_renewal_coevolution_plan.py
           python scripts/test_renewal_coevolution_boundary.py
           python scripts/test_renewal_coevolution_public.py
+          python scripts/test_renewal_stability_policy.py
       - name: Activate staged orchestration only at an unfrozen round boundary
         id: speedup
         run: |
