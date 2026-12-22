@@ -60,7 +60,7 @@
 
 .lab-scroll .lab-candidate-table :is(th,td){padding-inline:3px;white-space:normal;overflow-wrap:anywhere}
 #lab-candidates td{font-weight:400}
-#lab-candidates td:is(:nth-child(1),:nth-child(2),:nth-child(4),:nth-child(6),:nth-child(8)){font-weight:700}
+#lab-candidates td:is(:nth-child(1),:nth-child(2),:nth-child(4),:nth-child(6),:nth-child(8),:nth-child(9)){font-weight:700}
 
 /* Compact policy explanation, matching the research dashboard palette. */
 .lab-policy{font-size:13px;line-height:1.65}
