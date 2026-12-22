@@ -3,9 +3,10 @@ import json,re,sys
 from pathlib import Path
 from core.renewal_envelope import read_envelope
 from core.renewal_layout import GROUPS,ROLES,heat_for_round,fingerprint,model_count,CULTIVATION_START
-from core.renewal_cultivation import cultivation_sources as fixed_sources
+from core.renewal_cultivation import cultivation_sources as fixed_sources,coevolution_sources
 from public_identifiers import theory_label
-from parent_rule_display import cultivation_sources
+from parent_rule_display import cultivation_sources,COEVOLUTION_LAYOUT
+from core.renewal_rule_public_v2 import candidate_slots
 from build_lab_dashboard import theory_numbers
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -23,6 +24,44 @@ def validate_candidate_matrix(n,meta,candidates):
         raise ValueError("invalid candidate numbering matrix")
 
 
+def coevolution_meta(plan,public,previous,previous_public):
+    """Validate local/common scope and the actual prior-round parent lineage."""
+    n=plan["round"];layout=plan["layout"]
+    if n<601 or layout["version"]!=COEVOLUTION_LAYOUT or previous["round"]!=n-1 or previous_public["round"]!=n-1:
+        raise ValueError("invalid coevolution lineage round")
+    if previous["planIdentity"]!=previous_public["planIdentity"] or plan["generationEvidence"]["previousBoundary"]!=fingerprint(previous):
+        raise ValueError("wrong preceding boundary")
+    retained={p["id"] for group in plan["parents"].values() for p in group}
+    choices=coevolution_sources(n,plan["parents"],previous["ranked"])
+    cultivated={r["id"] for r in choices.values()}
+    labels=theory_numbers(n-1,previous_public)
+    slots=candidate_slots(public)
+    meta={}
+    for m in layout["models"]:
+        role,group,pid,origin=m["role"],m["group"],m["parentId"],m["origin"]
+        if group=="maintain":
+            if origin!="retained" or pid!=plan["parents"][role][m["parentSlot"]]["id"]:
+                raise ValueError("wrong retained source")
+        elif group=="cultivate":
+            if origin!="cultivation" or role not in choices or pid!=choices[role]["id"]:
+                raise ValueError("wrong cultivation source")
+        elif group=="explore":
+            if not ((origin=="new" and pid is None) or (origin=="retained" and pid in retained) or (origin=="cultivation" and pid in cultivated)):
+                raise ValueError("wrong exploration source")
+        else:raise ValueError("invalid coevolution group")
+        label=labels.get(pid) if pid else None
+        if pid and not label:raise ValueError("missing prior theory number")
+        for t in m["theories"]:
+            key=t["id"]
+            fields={"parentTheoryNumber":label,"modelGroup":group,"modelRole":None if group=="explore" else role,
+                    "ruleGroup":t["ruleGroup"],"ruleRole":t["ruleRole"],"ruleScope":t["ruleScope"],
+                    "ruleLabel":("共通" if t["ruleScope"]=="common" else "固有")+{"maintain":"継承","improve":"進化","explore":"探索"}[t["ruleGroup"]]+t["ruleRole"],
+                    "parentSlot":m["parentSlot"],"parentId":pid,"origin":origin}
+            if key in meta or {k:v for k,v in fields.items() if k!="parentTheoryNumber"}!=slots[key]:
+                raise ValueError("public coevolution candidate metadata mismatch")
+            meta[key]=(t["number"],fields)
+    return meta
+
 def enrich(data,store=STORE):
     comparison=data.get("comparison") or {}
     candidates=comparison.get("candidates") or []
@@ -36,6 +75,20 @@ def enrich(data,store=STORE):
         raise ValueError("completed candidate plan mismatch")
     layout=plan["layout"]
     if layout["heat"]!=heat_for_round(n,len(plan['parents']['score'])==1):raise ValueError("candidate heat mismatch")
+    if layout.get("version")==COEVOLUTION_LAYOUT:
+        previous=read_envelope(store/"renewal_sessions"/str(n-1)/"boundary.json.gz")
+        previous_public=read(store/"rounds"/str(n-1)/"plan.json")
+        meta=coevolution_meta(plan,public,previous,previous_public)
+        validate_candidate_matrix(n,meta,candidates)
+        for c in candidates:
+            number,fields=meta[c["id"]]
+            if c["theoryNumber"]!=f"R{n}-{number:02d}" or c["category"]!=fields["modelGroup"]:
+                raise ValueError("candidate numbering/category mismatch")
+            c.update(fields)
+        if comparison.get("champion"):
+            comparison["champion"].update(meta[comparison["champion"]["id"]][1])
+        print("PASS",len(meta),"coevolution candidate lineages",n)
+        return
     parents={m["parentId"] for m in layout["models"] if m["parentId"]}
     labels={}
     for path in sorted((store/"rounds").glob("*/plan.json"),key=lambda p:int(p.parent.name)):

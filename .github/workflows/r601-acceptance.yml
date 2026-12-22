@@ -1,0 +1,181 @@
+name: R601 実データ隔離検証
+# Branch-only acceptance trial. No production dispatch, commit, deployment, or promotion.
+on:
+  push:
+    branches: [r601-coevolution]
+    paths:
+      - '.github/workflows/r601-acceptance.yml'
+      - '.github/pages/**'
+      - 'scripts/core/**'
+      - 'scripts/test_renewal_coevolution*.py'
+      - 'scripts/build_lab_dashboard.py'
+      - 'logic-lab.*'
+permissions:
+  contents: read
+concurrency:
+  group: r601-acceptance
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.18'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Validate old and new contracts before real replay
+        run: |
+          python scripts/test_renewal_coevolution.py
+          python scripts/test_renewal_coevolution_plan.py
+          python scripts/test_renewal_coevolution_boundary.py
+          python scripts/test_renewal_coevolution_public.py
+          python scripts/test_renewal_coevolution_real.py inspect "$RUNNER_TEMP/r601-trial"
+      - id: plan
+        name: Generate actual frozen R601 trial plan
+        run: python scripts/test_renewal_coevolution_real.py prepare "$RUNNER_TEMP/r601-trial"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r601-trial-plan
+          path: ${{ runner.temp }}/r601-trial/session/plan.json.gz
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r601-trial-plan-summary
+          path: ${{ runner.temp }}/r601-trial/plan-summary.json
+          if-no-files-found: error
+          retention-days: 7
+  worker:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.18'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - uses: actions/download-artifact@v8
+        with:
+          name: r601-trial-plan
+          path: ${{ runner.temp }}/r601-trial/session
+      - name: Compute actual model's 12 theories
+        env:
+          MODEL: ${{ matrix.model }}
+        run: python scripts/test_renewal_coevolution_real.py worker "$RUNNER_TEMP/r601-trial" --model "$MODEL"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r601-trial-worker-${{ matrix.model }}
+          path: ${{ runner.temp }}/r601-trial/session/workers/${{ matrix.model }}.json.gz
+          if-no-files-found: error
+          retention-days: 7
+  control:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.18'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - uses: actions/download-artifact@v8
+        with:
+          name: r601-trial-plan
+          path: ${{ runner.temp }}/r601-trial/session
+      - name: Replay actually adopted control model
+        run: python scripts/test_renewal_coevolution_real.py control "$RUNNER_TEMP/r601-trial"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r601-trial-control
+          path: ${{ runner.temp }}/r601-trial/control.json.gz
+          if-no-files-found: error
+          retention-days: 7
+  finish:
+    needs: [prepare, worker, control]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.18'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - uses: actions/download-artifact@v8
+        with:
+          name: r601-trial-plan
+          path: ${{ runner.temp }}/r601-trial/session
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: r601-trial-worker-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/r601-trial/session/workers
+      - uses: actions/download-artifact@v8
+        with:
+          name: r601-trial-control
+          path: ${{ runner.temp }}/r601-trial
+      - name: Verify merge, independent replay, handoff, public lineage and maintenance hold
+        run: python scripts/test_renewal_coevolution_real.py finish "$RUNNER_TEMP/r601-trial"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r601-trial-verification
+          path: ${{ runner.temp }}/r601-trial/verification-summary.json
+          if-no-files-found: error
+          retention-days: 7
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.18'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Run Pages preflight and isolated production build
+        run: |
+          bash .github/pages/preflight.sh
+          PYTHONPATH=scripts python -S scripts/test_renewal_coevolution_public.py
+          bash .github/pages/build.sh
+      - name: Browser regressions for old and new layouts
+        run: |
+          CHROME_BIN="$(command -v google-chrome || command -v chromium || true)"
+          test -n "$CHROME_BIN"
+          CHROME_BIN="$CHROME_BIN" node scripts/test_browser.cjs _site
