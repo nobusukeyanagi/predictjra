@@ -78,7 +78,7 @@ function candidateEntries(d){
    candidateMetric(c,d,'research'),null,
    candidateMetric(c,d,'validation'),null,
    candidateMetric(c,d,'overall'),null,
-   RESEARCH_CATEGORY_LABELS[c.modelGroup||c.category]||null,CANDIDATE_ROLE_LABELS[c.modelRole]||(c.modelGroup==='cultivate'&&c.modelRole?(/^[A-E]$/.test(c.modelRole)?c.modelRole:c.modelRole+'位'):null),
+   RESEARCH_CATEGORY_LABELS[c.modelGroup||c.category]||null,(CANDIDATE_ROLE_LABELS[c.modelRole]?(CANDIDATE_ROLE_LABELS[c.modelRole]+(c.ruleScope&&c.modelRole!=='score'&&Number.isInteger(c.parentSlot)?String(c.parentSlot+1):'')):null)||(c.modelGroup==='cultivate'&&c.modelRole?(/^[A-E]$/.test(c.modelRole)?c.modelRole:c.modelRole+'位'):null),
    c.ruleLabel||(CANDIDATE_RULE_GROUP_LABELS[c.ruleGroup]?(CANDIDATE_RULE_GROUP_LABELS[c.ruleGroup]+(CANDIDATE_ROLE_LABELS[c.ruleRole]?'・'+CANDIDATE_ROLE_LABELS[c.ruleRole]:'')):null)
   ]
  }));
@@ -304,9 +304,11 @@ function renderParentPools(d){
  const models=d.renewal?.previousModels||[];
  const cultivation=models.filter(e=>e.group==='cultivate'||e.group==='explore');
  const pools=[
-  ['継承',models.filter(e=>e.group==='maintain')],
-  ['進化',models.filter(e=>e.group==='improve')],
-  ['育成',cultivation.slice(0,3)],
+  ['継承',models.filter(e=>e.group==='maintain').slice(0,3)],
+  ...(d.renewal?.previousModelLayout==='coevolution'||models.filter(e=>e.group==='maintain').length===6?
+   [['継承',models.filter(e=>e.group==='maintain').slice(3,6)]]:
+   [['進化',models.filter(e=>e.group==='improve')]]),
+  ['育成・探索',cultivation.slice(0,3)],
   ['育成・探索',cultivation.slice(3,6)]
  ];
  for(const [kind,entries] of pools){
@@ -324,7 +326,7 @@ function renderParentPools(d){
    if(e?.status==='promoted'){
     number.classList.add('lab-parent-changed');
     const target=ALLOCATION_GROUPS.find(([key])=>key===e.nextGroup);
-    if(target)number.style.color=target[2];
+    number.style.color='#c62828';
     number.setAttribute('aria-label',label+' '+(target?target[1]+'に':'')+'昇格');
    }else if(e?.status==='retired'){
     number.classList.add('lab-parent-retired');
@@ -493,18 +495,47 @@ function renderProgress(d){
  replace('lab-kpis',kpi('状態',progressStatus),kpi('当回ラウンド',fmt(d.round)),kpi('累計研究理論数',fmt(d.candidateEvaluations)),kpi('採用研究理論数',fmt(new Set((d.production?.events||[]).filter(e=>e.event==='promote').map(e=>e.id)).size)));
  paintResearchState(d);
 }
-let oldModelOriginality,oldResearchProgram;
+let oldModelOriginality,oldResearchProgram,oldModelCounts,oldMatrixHeader,oldMatrixLabels;
 function renderPolicy(d){
  oldModelOriginality??=$('lab-policy-model-originality').textContent;
  oldResearchProgram??=$('lab-policy-research-program').textContent;
  const v2=d.renewal?.ruleMode==='shared-v2',start=d.renewal?.ruleModeFirstCompleted,single=Number.isInteger(d.renewal?.singleLineageStart);
+ const coevolution=d.renewal?.coevolutionStart===601;
+ const modelCounts=$('lab-policy-model-counts'),matrix=$('lab-theory-matrix');
+ oldModelCounts??=modelCounts.innerHTML;
+ oldMatrixHeader??=matrix.tHead.innerHTML;
+ oldMatrixLabels??=[...matrix.querySelectorAll('.lab-matrix-role-cell')].map(e=>e.textContent);
+ modelCounts.classList.toggle('lab-cycle-coevolution',coevolution);
+ if(coevolution){
+  const cards=[['継承72理論','親モデルの構造を維持','6モデル × 12ルール'],['育成60理論','新興系統を改良','5モデル × 12ルール'],['探索12理論','新規・派生モデルを生成','1モデル × 12ルール']];
+  modelCounts.replaceChildren(...cards.map(([title,desc,count])=>{const box=node('div',null,'lab-policy-block');box.dataset.cycle='current';const span=node('span');span.append(document.createTextNode(desc),node('br'),document.createTextNode(count));box.append(node('strong',title,'lab-cycle-count'),span);return box;}));
+  const top=node('tr'),bottom=node('tr');
+  for(const [label,colspan,rowspan] of [['ルール',1,2],['継承モデル',6,1],['育成モデル',5,1],['探索モデル',1,2]]){
+   const th=node('th',label);th.colSpan=colspan;th.rowSpan=rowspan;th.scope=colspan>1?'colgroup':'col';top.append(th);
+  }
+  for(const label of ['高評価','安定性1','安定性2','独自性1','独自性2','独自性3','A','B','C','D','E']){const th=node('th',label);th.scope='col';bottom.append(th);}
+  matrix.tHead.replaceChildren(top,bottom);
+  const labels=['固有継承1','固有進化1','固有進化2','固有進化3','共通進化4','共通進化5','固有探索1','固有探索2','固有探索3','共通探索4','共通探索5','共通探索6'];
+  matrix.querySelectorAll('.lab-matrix-role-cell').forEach((e,i)=>e.textContent=labels[i]);
+ }else{
+  modelCounts.innerHTML=oldModelCounts;matrix.tHead.innerHTML=oldMatrixHeader;
+  matrix.querySelectorAll('.lab-matrix-role-cell').forEach((e,i)=>e.textContent=oldMatrixLabels[i]);
+ }
+ $('lab-policy-model-generation-legacy').hidden=coevolution;
+ $('lab-policy-model-generation-coevolution').hidden=!coevolution;
+ $('lab-policy-rules-v2-legacy').hidden=coevolution;
+ $('lab-policy-rules-coevolution').hidden=!coevolution;
+ $('lab-policy-cultivation-legacy').hidden=coevolution;
+ $('lab-policy-cultivation-coevolution').hidden=!coevolution;
+ $('lab-policy-history-coevolution').hidden=!coevolution;
  for(const el of document.querySelectorAll('[data-single-text]')){
   el.dataset.legacyText??=el.textContent;
   el.textContent=single?el.dataset.singleText:el.dataset.legacyText;
  }
  $('lab-policy-rules-v1').hidden=v2;
  $('lab-policy-rules-v2').hidden=!v2;
- $('lab-policy-parent-rules-v2').hidden=!v2;
+ $('lab-policy-parent-rules-v2').hidden=!v2||coevolution;
+ $('lab-policy-update-heading').textContent=coevolution?'親モデル・ルールの更新':'親モデル・共通ルールの更新';
  $('lab-policy-parent-update').textContent=v2?(single?'親モデル・親ルールを更新':'当回ヒートの親モデル・親ルールを更新'):'当回ヒートの親モデルを更新';
  const detail=$('lab-policy-parent-update-detail');
  detail.replaceChildren(document.createTextNode('高評価・安定性・独自性の3枠'),node('br'),document.createTextNode(v2?'モデル・ルールを独立して選定':'共通ルールの有効性を検証'));
@@ -527,6 +558,13 @@ function renderPolicy(d){
   $('lab-policy-parent-selection').textContent='前回の9モデルから、高評価・安定性・独自性の順に重複なく3モデルを選定する。高評価は9モデル、安定性は残り8モデル、独自性は残り7モデルを対象とし、既存の役割に制約されない。各モデルは共通12ルールのうち研究評価が最高の理論を代表とし、判定評価は選定に用いない。継承対象から外れた親モデルは探索材料として保存する。';
   if(Number.isInteger(d.renewal?.cultivationStart))$('lab-policy-parent-selection').textContent=$('lab-policy-parent-selection').textContent.replace('前回の9モデル','前回の全12モデル（探索を含む）').replace('高評価は9モデル、安定性は残り8モデル、独自性は残り7モデル','高評価は12モデル、安定性は残り11モデル、独自性は残り10モデル');
   $('lab-policy-model-originality').textContent=$('lab-policy-model-originality').textContent.replace('他の2親モデル','先に選定した高評価・安定性モデル');
+ }
+ if(coevolution){
+  $('lab-policy-parent-update').textContent='継承6モデル・ルールを更新';
+  detail.replaceChildren(document.createTextNode('高評価1・安定性2・独自性3'),node('br'),document.createTextNode('固有7・共通5ルール'));
+  $('lab-policy-parent-selection').textContent='前回の全12モデル（探索を含む）から、高評価1・安定性2・独自性3の計6モデルを重複なく選定する。各モデルを12ルール中の最高研究評価理論で代表し、判定評価は選定に用いない。継承対象から外れたモデルは引退とし、育成には無条件で編入しない。';
+  $('lab-policy-model-originality').textContent='モデル構造差20%、予想差80%とする。モデル構造差は使用データ30%、評価方法30%、係数20%、学習範囲10%、学習設定10%とする。予想差は共通5ルールと研究期間の全レースを比較し、本命50%、対抗25%、相手の集合差25%とする。先に選定したモデルとの最小差を独自率（0～1）として、研究評価×独自率で独自性の3枠を順に選定する。';
+  $('lab-policy-research-program').textContent='12モデルに固有7・共通5ルールを組み合わせた144理論を検証する。最大12モデルを並列処理し、学習・検証結果を再利用する。継承モデル・ルールの更新と採用判定を行い、確定保存後は01・03の必要な処理と次回研究を独立して進める。定時起動は停止時の復旧用とする。';
  }
  const activeYears=d.renewal?.researchYears||[2020,2021,2022,2023,2024];
  const policy=$('lab-policy-research-years');if(policy)policy.textContent='研究期間｜'+Math.min(...activeYears)+'～'+(validationStart(d)-1)+'年';

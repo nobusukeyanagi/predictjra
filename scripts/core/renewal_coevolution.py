@@ -98,30 +98,10 @@ def next_cultivation(round_no, parents, rows):
     A slot without a prior explorer is an extra exploration in the next
     round, not a fictitious proven cultivation source.
     """
-    if round_no < START:
-        raise ValueError("not a coevolution round")
-    occupied = validate_parents(parents)
-    reps = [rs[0] for rs in histories(rows).values()]
-    available = [r for r in reps if r["modelId"] not in occupied]
-    result = {}
-    for row in available:
-        if row["group"] == "cultivate":
-            slot = row["role"]
-            if slot not in CULTIVATION_ROLES or slot in result:
-                raise ValueError("invalid cultivation slot")
-            result[slot] = row
-    explorers = sorted((r for r in available if r["group"] == "explore"),
-                       key=lambda r: (int(r["role"]), r["id"]))
-    vacant = [r for r in CULTIVATION_ROLES if r not in result]
-    if vacant:
-        for slot, row in zip(vacant, explorers):
-            result[slot] = row
-    elif explorers:
-        # R601 begins a fresh five-round cycle; preceding R600 was E.
-        slot = CULTIVATION_ROLES[(round_no - START - 1) % 5]
-        if _score(explorers[0]) > _score(result[slot]):
-            result[slot] = explorers[0]
-    return {r: result[r] for r in CULTIVATION_ROLES if r in result}
+    validate_parents(parents)
+    histories(rows)
+    from .renewal_cultivation import coevolution_sources
+    return coevolution_sources(round_no,parents,rows)
 
 
 def common_sources(rows, common_ids):

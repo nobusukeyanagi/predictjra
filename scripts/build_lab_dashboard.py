@@ -302,6 +302,29 @@ def round_timing(state, number, current_plan, current_round, history_durations=N
     return result
 
 
+COEVOLUTION_LAYOUT="renewal-coevolution-layout-v1"
+
+def previous_models(boundary,parents,choices,numbers):
+    """Exact prior-round representatives, in immutable model-slot order.
+
+    Promotion/retirement is a model-membership decision, not a changed rule
+    ID. Display the preceding round's winning theory number and own scores.
+    """
+    reps={}
+    for e in sorted(boundary["ranked"],key=lambda e:(-e["researchScore"],e["id"])):
+        reps.setdefault(e["modelId"],e)
+    retained={e["modelId"] for group in parents.values() for e in group}
+    cultivated={e["modelId"] for e in choices.values() if e}
+    result=[]
+    for e in sorted(reps.values(),key=lambda e:e["number"]):
+        mid=e["modelId"];group=e["group"]
+        target="maintain" if mid in retained else "cultivate" if mid in cultivated else None
+        status="promoted" if target and target!=group else "continued" if target else "retired"
+        result.append({"modelId":mid,"group":group,"role":e["role"],"theoryNumber":numbers.get(e["id"]),
+                       "researchScore":e["researchScore"],"checkScore":e.get("validationScore"),
+                       "status":status,"nextGroup":target})
+    return result
+
 def build():
     s=load(STORE/"state.json",{})
     current=round_number(s) if s else 1;years=s.get("years",[])
@@ -309,7 +332,8 @@ def build():
     maintenance_boundary=pause_after(ROOT)
     readiness=load(ROOT/"scripts/research_maintenance.json",{}) or {}
     maintenance_paused=bool(s and ((maintenance_boundary is not None and current>maintenance_boundary)
-                                  or (current>=RENEWAL_FIRST_ROUND and readiness.get("renewalOperationalReady") is not True)))
+                                  or (current>=RENEWAL_FIRST_ROUND and readiness.get("renewalOperationalReady") is not True)
+                                  or (current>=601 and not (readiness.get("renewalCoevolutionReady") is True and readiness.get("renewalCoevolutionStartRound")==601 and readiness.get("renewalRuleV2Ready") is True))))
     rounds=[];history=[];verified_candidates=0;year_checks=0
     paths=[(int(p.name),p) for p in (STORE/"rounds").glob("*") if p.is_dir() and p.name.isdigit()]
     by_round={};first_numbers={};last_numbers={};champion_numbers={}
@@ -422,7 +446,8 @@ def build():
         for x in candidates:
             x["totalScore"]=total_score(x,baseline)
             x.update(slots.get(x["id"],{}))
-            if x.get("parentId"):x["parentTheoryNumber"]=first_numbers.get(x["parentId"]) or last_numbers.get(x["parentId"])
+            if x.get("parentId"):
+                x["parentTheoryNumber"]=(by_round.get(n-1,{}).get(x["parentId"]) if x.get("ruleScope") else None) or first_numbers.get(x["parentId"]) or last_numbers.get(x["parentId"])
         champion=candidates[0] if candidates else None
         comparison={"label":f"ラウンド{public_round(n)}","champion":champion,"researchBest":research_best,
                     "overallBest":overall_best,"validationBest":validation_best,"baseline":baseline,"candidates":candidates,
@@ -511,7 +536,7 @@ def build():
         from core.renewal_envelope import read_envelope
         p=initial["parents"]
         completed_new=[]
-        rule_state=None;rule_metrics={};rule_first=None
+        rule_state=None;rule_metrics={};rule_first=None;boundary=None
         for path in sorted((STORE/"renewal_sessions").glob("*/boundary.json.gz"),key=lambda x:int(x.parent.name)):
             n=int(path.parent.name)
             # Only a canonically completed round may alter the public parent table.
@@ -524,6 +549,17 @@ def build():
                 rule_metrics[boundary["heat"]]=boundary["parentRules"]
                 if rule_first is None:rule_first=public_round(n)
         active=current if not maintenance_paused and current>=201 and (STORE/"renewal_sessions"/str(current)/"plan.json.gz").exists() else None
+        active_plan=read_envelope(STORE/"renewal_sessions"/str(active)/"plan.json.gz") if active is not None else None
+        if active_plan is not None:
+            from core.renewal_layout import fingerprint
+            if active_plan["round"]!=current or active_plan["identity"]!=fingerprint({k:v for k,v in active_plan.items() if k!="identity"}):
+                raise ValueError("invalid active renewal plan")
+        coevolution=bool((boundary or {}).get("layoutVersion")==COEVOLUTION_LAYOUT or
+                         (active_plan or {}).get("layout",{}).get("version")==COEVOLUTION_LAYOUT)
+        if coevolution and active_plan is not None:
+            if active_plan["layout"]["version"]!=COEVOLUTION_LAYOUT:
+                raise ValueError("coevolution cannot revert")
+            p=active_plan["parents"]
         single_start=readiness.get("renewalSingleHeatStartRound")
         single=type(single_start) is int and current>=single_start
         if single:
@@ -532,21 +568,29 @@ def build():
                 if current!=single_start or rule_state["heats"]["A"]["round"]!=279:raise ValueError("invalid public migration boundary")
                 p={role:[p[role][0]] for role in ROLES}
                 rule_state={**rule_state,"heats":{"A":rule_state["heats"]["A"]}}
-            if set(rule_state["heats"])!={"A"} or any(len(p[r])!=1 for r in ROLES):raise ValueError("invalid public single-lineage state")
+            expected={"score":1,"stability":2,"expansion":3} if coevolution else dict.fromkeys(ROLES,1)
+            if set(rule_state["heats"])!={"A"} or any(len(p[r])!=expected[r] for r in ROLES):raise ValueError("invalid public single-lineage state")
             public_heat_rounds={"A":{"round":active if active is not None else rule_state["heats"]["A"]["round"],"active":active is not None}}
         else:
             public_heat_rounds={r["heat"]:{"round":r["round"],"active":r["active"]} for r in heat_round_rows(completed_new,active)}
         from core.renewal_layout import PARENT_RESELECTION_START,CULTIVATION_START,CULTIVATION_ROLES
         renewal={"parentReselectionStart":PARENT_RESELECTION_START if current>=PARENT_RESELECTION_START else None,"allocationStart":readiness.get("renewalAllocationStartRound"),"researchYears":initial["researchYears"],"singleLineageStart":single_start if single else None,"parents":{
-            role:[{"id":e["id"],"modelId":e["modelId"],"theoryNumber":first_numbers.get(e["id"]) or last_numbers.get(e["id"]) or "旧研究理論",
+            role:[{"id":e["id"],"modelId":e["modelId"],"theoryNumber":(by_round.get((boundary or {}).get("round"),{}).get(e["id"]) if coevolution else None) or first_numbers.get(e["id"]) or last_numbers.get(e["id"]) or "旧研究理論",
                    "researchScore":e["researchScore"],"checkScore":e.get("validationScore")} for e in p[role]] for role in ROLES},
             "heatRounds":public_heat_rounds}
         if current>=CULTIVATION_START:
             from core.renewal_cultivation import cultivation_sources
-            choices=cultivation_sources(current,p,boundary)
+            if coevolution:
+                from core.renewal_cultivation import coevolution_sources
+                choices=coevolution_sources(current,p,boundary["ranked"])
+                renewal["coevolutionStart"]=601
+            else:choices=cultivation_sources(current,p,boundary)
             numbers=by_round.get(boundary["round"],{})
             renewal["cultivationStart"]=CULTIVATION_START
-            renewal["cultivationDuelSlot"]=CULTIVATION_ROLES[(current-CULTIVATION_START)%5]
+            renewal["cultivationDuelSlot"]=CULTIVATION_ROLES[(current-(601 if coevolution else CULTIVATION_START))%5]
+            renewal["previousModels"]=previous_models(boundary,p,choices,numbers)
+            renewal["previousModelRound"]=boundary["round"]
+            renewal["previousModelLayout"]="coevolution" if boundary.get("layoutVersion")==COEVOLUTION_LAYOUT else "legacy"
             renewal["cultivationParents"]=[]
             for role in CULTIVATION_ROLES:
                 e=choices.get(role)
@@ -557,7 +601,6 @@ def build():
                      "changed":e["group"]=="explore"} if e else
                     {"slot":role,"theoryNumber":"新規" if role in choices else "探索補充"})
         if active is not None:
-            active_plan=read_envelope(STORE/"renewal_sessions"/str(active)/"plan.json.gz")
             if active_plan.get("version")=="renewal-round-v2":
                 # Public build uses python -S; validate the immutable checksum
                 # and rule-state snapshot without importing numerical workers.
@@ -576,12 +619,13 @@ def build():
         if rule_state is not None:
             from core.renewal_rule_public_v2 import public_parent_rules
             if rule_state["nextRound"]!=current:raise ValueError("public rule state round mismatch")
-            renewal.update(ruleMode="shared-v2",ruleModeFirstCompleted=rule_first,
-                           parentRules=public_parent_rules(rule_state,rule_metrics))
+            renewal.update(ruleMode="shared-v2",ruleModeFirstCompleted=rule_first)
+            if not coevolution:renewal["parentRules"]=public_parent_rules(rule_state,rule_metrics)
             if current>=CULTIVATION_START:
                 n_cult=len(choices)
-                parent_plan={**parent_plan,"categorySize":36,"groupSize":12,"categoryCounts":{"maintain":36,"improve":36,"cultivate":12*n_cult,"explore":12*(6-n_cult)}}
-            if renewal.get("allocationStart") is not None and current>=renewal["allocationStart"]:
+                parent_plan={**parent_plan,"categorySize":72 if coevolution else 36,"groupSize":12,
+                             "categoryCounts":{"maintain":72 if coevolution else 36,"improve":0 if coevolution else 36,"cultivate":12*n_cult,"explore":12*(6-n_cult)}}
+            if not coevolution and renewal.get("allocationStart") is not None and current>=renewal["allocationStart"]:
                 selection=rule_metrics["A"]
                 bank=rule_state["heats"]["A"]["previousBank"]
                 best={}

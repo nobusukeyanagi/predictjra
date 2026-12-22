@@ -11,8 +11,8 @@
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
 <title>YANAGI SYSTEM FOR JRA</title>
 <link rel="stylesheet" href="./styles.css?v=20261215-footer-center">
-<link rel="stylesheet" href="./logic-lab.css?v=allocation-3351-156">
-<script src="./logic-lab.js?v=allocation-3351-156" defer></script>
+<link rel="stylesheet" href="./logic-lab.css?v=coevolution-601">
+<script src="./logic-lab.js?v=coevolution-601" defer></script>
 </head>
 <body>
 <main class="page-shell lab-shell">
@@ -117,7 +117,7 @@
 <h3>3. 理論の生成と検証</h3>
 <p>理論とは、1モデルと1ルールの組み合わせを指す。理論に基づく各レースの選定結果を予想と呼ぶ。</p>
 <div class="lab-policy-flow" role="group" aria-label="研究フロー">
- <div class="lab-cycle-categories lab-cycle-renewal">
+ <div class="lab-cycle-categories lab-cycle-renewal" id="lab-policy-model-counts">
   <div class="lab-policy-block" data-cycle="current"><strong class="lab-cycle-count">継承36理論</strong><span>親モデルの構造を維持<br>3モデル × 12ルール</span></div>
   <div class="lab-policy-block" data-cycle="current"><strong class="lab-cycle-count">進化36理論</strong><span>親モデルの構造を改良<br>3モデル × 12ルール</span></div>
   <div class="lab-policy-block" data-cycle="current"><strong class="lab-cycle-count">育成60理論</strong><span>新興系統を改良<br>5モデル × 12ルール</span></div>
@@ -128,7 +128,7 @@
  <div class="lab-cycle-split" aria-hidden="true"><span></span><span></span></div>
  <div class="lab-policy-branches">
   <div class="lab-policy-branch" data-cycle="inheritance">
-   <div class="lab-cycle-heading">親モデル・共通ルールの更新</div>
+   <div class="lab-cycle-heading" id="lab-policy-update-heading">親モデル・共通ルールの更新</div>
    <div class="lab-policy-block"><strong id="lab-policy-parent-update">当回ヒートの親モデルを更新</strong><span id="lab-policy-parent-update-detail">高評価・安定性・独自性の3枠<br>共通ルールの有効性を検証</span></div>
    <div class="lab-policy-arrow" aria-hidden="true">↓</div>
    <div class="lab-policy-block lab-cycle-next" data-cycle="next"><strong>次回ラウンド</strong><span>育成対決はA～Eを順番に実施</span></div>
@@ -141,11 +141,14 @@
   </div>
  </div>
 </div>
-<p><strong>モデルの生成</strong>
+<p id="lab-policy-model-generation-legacy"><strong>モデルの生成</strong>
 モデルとは、競走データ等から各馬の能力、勝率、3着以内率などを推定する仕組みを指す。使用データ、評価方法、係数、学習範囲・設定をモデル構造とする。各ラウンドで<span data-single-text="3親モデルを継承し">当回ヒートの3親モデルを継承し</span>、それぞれの構造を1～3項目変更して進化モデルを生成する。育成はA～Eの固定5枠で前回の各系統を改良する。探索は原則1モデルを独立生成する。育成枠の空きが生じた場合は当該枠も探索に充てる。実質的に同一の新規モデル・理論の重複研究を避ける。</p>
+<p id="lab-policy-model-generation-coevolution" hidden><strong>モデルの生成</strong>
+モデルとは、競走データ等から各馬の能力、勝率、3着以内率などを推定する仕組みを指す。使用データ、評価方法、係数、学習範囲・設定をモデル構造とする。継承6モデルの構造をそのまま使用し、育成5モデルは前回の系統を1～3項目改良する。探索は完全新規60%、継承からの派生20%、育成からの派生20%で生成する。育成元が存在しない場合は完全新規とする。育成枠の空きは追加探索に充てる。</p>
 <p id="lab-policy-rules-v1"><strong>ルールの構成</strong>
 ルールとは、モデルの評価結果から本命・対抗・相手などを決定する仕組みを指す。評価の比重や選定条件などをルール構造とする。各モデルに共通8ルール、固有4ルールを組み合わせる。共通8ルールは全モデルで同じものを使用し、すべてを更新対象とする。固有ルールは最良ルールを基準とした継承・小幅変更・大幅変更・新規生成を基本とする。最良ルールが未確定の場合は初期ルールを用いる。固有ルールのうち複数モデルで有効性が確認されたものを、共通ルールの入替候補とし、1ラウンドで最大1ルールを更新する。</p>
 <div id="lab-policy-rules-v2" hidden>
+<div id="lab-policy-rules-v2-legacy">
 <p><strong>ルールの構成</strong>
 ルールとは、モデルの評価結果から本命・対抗・相手などを決定する仕組みを指す。12モデルすべてに同一の12ルールを組み合わせる。ルール構造は係数・評価式・選定方法・組合せ方法で構成する。</p>
 <dl class="lab-policy-deflist">
@@ -156,6 +159,21 @@
 <p>変化率は継承3モデルの研究期間の予想差を平均する。各年10%の抽出レースで候補を絞り、全研究レースで確認する。通常5回・変更幅を広げた5回の試行を基本とし、基準未達の場合は重複しない最大変化の候補を許容する。完全一致時は段階的に代替方法を試し、生成できない場合は状態を保存して停止する。<span data-single-text="当回と前回の新規ルールの重複を避ける。">当回と同一ヒート前回の新規ルールの重複を避ける。</span></p>
 <p><strong>理論番号</strong>
 継承モデルは1～36、進化モデルは37～72、育成モデルは73～132、探索モデルは133～144とする。各モデルに連続する12番号を割り当てる。育成候補が不足する場合は73～132の空きモデル枠を探索に使用する。</p>
+</div>
+<div id="lab-policy-rules-coevolution" hidden>
+<p><strong>ルールの構成</strong>
+ルールとは、モデルの評価結果から本命・対抗・相手などを決定する仕組みを指す。各モデルに固有7ルールと、全モデルで同一の共通5ルールを組み合わせる。</p>
+<dl class="lab-policy-deflist">
+<dt>固有継承1ルール</dt><dd>前回の同一系統で研究評価1位のルールを使用する。</dd>
+<dt>固有進化3ルール</dt><dd>前回の同一系統で研究評価1～3位のルールを改良する。</dd>
+<dt>共通進化2ルール</dt><dd>全144理論の研究評価1位のルールと、前回の共通ルールの全12モデル平均研究評価1位（重複する場合は次位）をそれぞれ改良する。</dd>
+<dt>固有探索3ルール</dt><dd>モデルの構造を考慮しながら新規生成する。</dd>
+<dt>共通探索3ルール</dt><dd>モデルに依存せず新規生成する。</dd>
+</dl>
+<p>新規モデルは前回の共通ルール上位3件を固有ルールの生成元とする。派生モデルは元のモデルの成績を生成元の選定に使用する。各年10%の抽出レースで予想差を確認し、差がない場合は全研究レースで確認する。固有ルールは対象モデル、共通ルールは全12モデルのうち少なくとも1モデルで比較元と異なる予想を必要とする。</p>
+<p><strong>理論番号</strong>
+継承モデルは1～72、育成モデルは73～132、探索モデルは133～144とする。各モデルに連続する12番号を割り当てる。育成候補が不足する場合は73～132の空き枠を探索に使用する。</p>
+</div>
 <div class="lab-scroll lab-theory-matrix-wrap">
 <table class="lab-theory-matrix" id="lab-theory-matrix" aria-label="12モデルと12ルールの組合せによる144理論の番号">
 <colgroup><col><col span="12"></colgroup>
@@ -184,8 +202,10 @@
 <h3>4. 親モデルの選定と更新</h3>
 <p>
 <span id="lab-policy-parent-selection" data-single-text="高評価・安定性・独自性の親モデルを各1モデル、計3モデル保持する。毎ラウンド3枠を高評価・安定性・独自性の順に更新する。各モデルは研究評価が最も高い理論を代表とし、判定評価は親モデル選定に用いない。同一モデルを複数枠に配置しない。更新前の親モデルは探索材料として保存する。">A・B・Cの3ヒートに高評価・安定性・独自性の親モデルを各1モデル、計9モデル保持する。ラウンドごとにヒートを交替し、当回ヒートの3枠のみを高評価・安定性・独自性の順に更新する。各モデルは研究評価が最も高い理論を代表とし、判定評価は親モデル選定に用いない。同一モデルを複数枠に配置しない。更新前の親モデルは所属ヒートの探索材料として保存する。</span></p>
-<p><strong>育成モデルの入替</strong>
+<p id="lab-policy-cultivation-legacy"><strong>育成モデルの入替</strong>
 R366をAとして、A・B・C・D・Eの順に毎ラウンド1枠だけを探索モデルと比較する。各モデルの共通12ルール中の最高研究評価を比較し、探索が厳密に上回った場合のみ次回から入れ替える。同点は育成を継続する。継承に昇格した育成モデルは枠を空け、探索モデルを対決なしで編入する。複数昇格や探索の継承昇格で補充できない枠は、補充されるまで追加探索枠とする。欠員の補充を優先し、対決を省略した回も巡回順は変えない。</p>
+<p id="lab-policy-cultivation-coevolution" hidden><strong>育成モデルの入替</strong>
+R601をAとする5ラウンド周期で毎回1枠と探索モデルの最高研究評価を比較する。探索が厳密に上回った場合に入れ替え、同点は育成を継続する。継承に昇格した育成モデルの空き枠には探索モデルを対決なしで編入する。通常の探索枠から補充し、不足する枠は追加探索とする。欠員補充を優先し、対決を省略した回も巡回順を変えない。</p>
 <dl class="lab-policy-deflist lab-policy-nested">
 <dt>高評価</dt><dd>研究評価の高さを重視する。</dd>
 <dt>安定性</dt><dd>2020年と2021年、2020～2021年と2022年、2020～2022年と2023年、2020～2023年と2024年をそれぞれ比較する。各組の低い方の評価を平均した値を重視する。</dd>
@@ -286,6 +306,8 @@ R366をAとして、A・B・C・D・Eの順に毎ラウンド1枠だけを探索
 継承3・進化3・育成5・探索1を基本とした。育成A～Eの各系統を順番に5ラウンドごとに探索と比較し、継承昇格時は探索から対決なしで補充する方式とした。共通12ルールの配分は維持した。<span class="lab-history-effect">有望な系統に継続的な改良機会を確保し、探索による新規発見と両立することを期待した。</span></p>
 <p data-policy-round="376"><strong>R376　ルール区分の配分変更</strong>
 共通12ルールを継承1・進化5・探索6に変更した。全12モデル・144理論は維持した。<span class="lab-history-effect">探索による新規ルールの発見機会を拡大し、研究の多様性を高めることを期待した。</span></p>
+<p id="lab-policy-history-coevolution" data-policy-round="601" hidden><strong>R601　モデル・ルールの共進化方式へ移行</strong>
+継承6（高評価1・安定性2・独自性3）、育成5・探索1を基本とし、各モデルに固有7ルール・共通5ルールを組み合わせる144理論体制とした。<span class="lab-history-effect">有望なモデルの継続的な改良とモデルに応じたルールの発展を両立し、研究評価と多様性を高めることを期待した。</span></p>
 </section>
 </div>
 </main>
