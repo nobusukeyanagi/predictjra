@@ -302,7 +302,7 @@ def round_timing(state, number, current_plan, current_round, history_durations=N
     return result
 
 
-from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START
+from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START, RULE_ORDER_START
 
 def previous_models(boundary,parents,choices,numbers,*,stable=False):
     """Exact prior-round representatives, in immutable model-slot order.
@@ -593,7 +593,9 @@ def build():
                 from core.renewal_cultivation import coevolution_sources
                 choices=coevolution_sources(current,p,boundary["ranked"],stable=stable_policy)
                 renewal["coevolutionStart"]=601
-                if stable_policy: renewal["stabilityPolicyStart"]=STABILITY_POLICY_START
+                if stable_policy:
+                    renewal["stabilityPolicyStart"]=STABILITY_POLICY_START
+                    if current>=RULE_ORDER_START: renewal["ruleOrderStart"]=RULE_ORDER_START
                 elif current>=STABILITY_POLICY_START and readiness.get("renewalStabilityPolicyStartRound")==STABILITY_POLICY_START: renewal["stabilityPolicyPlannedStart"]=STABILITY_POLICY_START
             else:
                 choices=cultivation_sources(current,p,boundary)

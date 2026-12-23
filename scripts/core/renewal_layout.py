@@ -14,9 +14,16 @@ PARENT_RESELECTION_START=297
 CULTIVATION_START=366
 RULE_ALLOCATION_START=376
 STABILITY_POLICY_START=606
+RULE_ORDER_START=640
 COEVOLUTION_LAYOUT="renewal-coevolution-layout-v1"
 STABILITY_LAYOUT="renewal-coevolution-layout-v2"
 COEVOLUTION_LAYOUTS=(COEVOLUTION_LAYOUT, STABILITY_LAYOUT)
+
+def coevolution_rule_label(round_no, group, role, scope):
+    """Public labels restart at 1 for each scope from the new order boundary."""
+    suffix = str((int(role)-1)%3+1) if round_no>=RULE_ORDER_START else role
+    return ("共通" if scope=="common" else "固有")+{"maintain":"継承","improve":"進化","explore":"探索"}[group]+suffix
+
 
 def coevolution_layout(round_no):
     return STABILITY_LAYOUT if round_no>=STABILITY_POLICY_START else COEVOLUTION_LAYOUT

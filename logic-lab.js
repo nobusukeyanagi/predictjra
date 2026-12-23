@@ -569,7 +569,7 @@ function renderPolicy(d){
   }
   for(const label of (stablePolicy?['安定性1','安定性2','安定性3','独自性1','独自性2','独自性3','A','B','C','D','E']:['高評価','安定性1','安定性2','独自性1','独自性2','独自性3','A','B','C','D','E'])){const th=node('th',label);th.scope='col';bottom.append(th);}
   matrix.tHead.replaceChildren(top,bottom);
-  const labels=stablePolicy?['固有進化1','固有進化2','固有進化3','共通進化4','共通進化5','共通進化6','固有探索1','固有探索2','固有探索3','共通探索4','共通探索5','共通探索6']:['固有継承1','固有進化1','固有進化2','固有進化3','共通進化4','共通進化5','固有探索1','固有探索2','固有探索3','共通探索4','共通探索5','共通探索6'];
+  const labels=stablePolicy&&Number.isInteger(d.renewal?.ruleOrderStart)?['共通進化1','共通進化2','共通進化3','固有進化1','固有進化2','固有進化3','共通探索1','共通探索2','共通探索3','固有探索1','固有探索2','固有探索3']:stablePolicy?['固有進化1','固有進化2','固有進化3','共通進化4','共通進化5','共通進化6','固有探索1','固有探索2','固有探索3','共通探索4','共通探索5','共通探索6']:['固有継承1','固有進化1','固有進化2','固有進化3','共通進化4','共通進化5','固有探索1','固有探索2','固有探索3','共通探索4','共通探索5','共通探索6'];
   matrix.querySelectorAll('.lab-matrix-role-cell').forEach((e,i)=>e.textContent=labels[i]);
  }else{
   modelCounts.innerHTML=oldModelCounts;matrix.tHead.innerHTML=oldMatrixHeader;

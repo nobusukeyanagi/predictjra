@@ -92,13 +92,12 @@ def prepare_records(plan,boundary,incumbent,baseline,proof):
         public_plan["ruleMode"]="shared-v2"
         report["ruleMode"]="shared-v2"
         public_plan["ruleBank"]=deepcopy(plan["layout"]["ruleBank"])
-        from .renewal_layout import COEVOLUTION_LAYOUTS, STABILITY_POLICY_START
+        from .renewal_layout import COEVOLUTION_LAYOUTS, STABILITY_POLICY_START, coevolution_rule_label
         if plan["layout"].get("version") in COEVOLUTION_LAYOUTS:
             public_plan["allocation"]=report["allocation"]= ("coevolution-651-local6-common6" if n>=STABILITY_POLICY_START else "coevolution-651-local7-common5")
             public_plan["modelBanks"]=deepcopy(plan["layout"]["modelBanks"])
             public_plan["candidateSlots"]={t["id"]:{"ruleGroup":t["ruleGroup"],"ruleRole":t["ruleRole"],
-                "ruleScope":t["ruleScope"],"ruleLabel":("共通" if t["ruleScope"]=="common" else "固有")+
-                {"maintain":"継承","improve":"進化","explore":"探索"}[t["ruleGroup"]]+t["ruleRole"],
+                "ruleScope":t["ruleScope"],"ruleLabel":coevolution_rule_label(n,t["ruleGroup"],t["ruleRole"],t["ruleScope"]),
                 "modelRole":m["role"] if m["group"]!="explore" else None,"modelGroup":m["group"],
                 "parentSlot":m["parentSlot"],"parentId":m["parentId"],"origin":m["origin"]} for m,t in ordered}
         elif "rankedRuleIds" in plan:

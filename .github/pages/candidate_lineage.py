@@ -6,7 +6,7 @@ from core.renewal_layout import GROUPS,ROLES,heat_for_round,fingerprint,model_co
 from core.renewal_cultivation import cultivation_sources as fixed_sources,coevolution_sources
 from public_identifiers import theory_label
 from parent_rule_display import cultivation_sources,COEVOLUTION_LAYOUT
-from core.renewal_layout import COEVOLUTION_LAYOUTS,STABILITY_LAYOUT
+from core.renewal_layout import COEVOLUTION_LAYOUTS,STABILITY_LAYOUT,coevolution_rule_label
 from core.renewal_rule_public_v2 import candidate_slots
 from build_lab_dashboard import theory_numbers, category_check_medians
 
@@ -56,7 +56,7 @@ def coevolution_meta(plan,public,previous,previous_public):
             key=t["id"]
             fields={"parentTheoryNumber":label,"modelGroup":group,"modelRole":None if group=="explore" else role,
                     "ruleGroup":t["ruleGroup"],"ruleRole":t["ruleRole"],"ruleScope":t["ruleScope"],
-                    "ruleLabel":("共通" if t["ruleScope"]=="common" else "固有")+{"maintain":"継承","improve":"進化","explore":"探索"}[t["ruleGroup"]]+t["ruleRole"],
+                    "ruleLabel":coevolution_rule_label(n,t["ruleGroup"],t["ruleRole"],t["ruleScope"]),
                     "parentSlot":m["parentSlot"],"parentId":pid,"origin":origin}
             if key in meta or {k:v for k,v in fields.items() if k!="parentTheoryNumber"}!=slots[key]:
                 raise ValueError("public coevolution candidate metadata mismatch")

@@ -11,7 +11,7 @@ from statistics import fmean
 
 from .renewal_generation import (ATTEMPTS, FAMILIES, changed_paths, explore_model,
                                  model_id, mutate_model, structure, theory_id)
-from .renewal_layout import CULTIVATION_ROLES, ROLES, STABILITY_POLICY_START
+from .renewal_layout import CULTIVATION_ROLES, ROLES, STABILITY_POLICY_START, RULE_ORDER_START
 from .renewal_rule_policy import canonical_rule, explore, mutate, rule_id
 
 START = 601
@@ -29,7 +29,13 @@ STABLE_RULE_SLOTS = (
     *[("explore", str(i), "local" if i <= 3 else "common") for i in range(1, 7)],
 )
 
+ORDERED_RULE_SLOTS = tuple(s for group in ("improve", "explore")
+                           for scope in ("common", "local")
+                           for s in STABLE_RULE_SLOTS if s[0]==group and s[2]==scope)
+
 def rule_slots(round_no):
+    if round_no>=RULE_ORDER_START:
+        return ORDERED_RULE_SLOTS
     return STABLE_RULE_SLOTS if round_no>=STABILITY_POLICY_START else RULE_SLOTS
 
 def stability(row):

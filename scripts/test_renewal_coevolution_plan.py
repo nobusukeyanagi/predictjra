@@ -14,6 +14,9 @@ from test_renewal_coevolution import fixture, model, rule
 class FakeNovelty:
     def __init__(self,*args):
         self.accepted=0
+    def prime_samples(self):
+        # Offline fixture has no score stream to prefetch.
+        pass
     def __call__(self,*args):
         self.accepted+=1
         return True
