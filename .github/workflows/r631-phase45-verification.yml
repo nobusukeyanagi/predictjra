@@ -4,11 +4,13 @@ on:
     inputs:
       run_id:
         description: 'Original completed R631 operational workflow run ID'
-        required: true
+        required: false
+        default: '51225851944'
         type: string
-  workflow_run:
-    workflows: ["02 理論研究"]
-    types: [completed]
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r631-phase45-verification.yml'
 permissions:
   contents: read
   actions: read
@@ -19,11 +21,10 @@ env:
   OMP_NUM_THREADS: '2'
   OPENBLAS_NUM_THREADS: '2'
   MKL_NUM_THREADS: '2'
-  SOURCE_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+  SOURCE_RUN_ID: ${{ inputs.run_id || '51225851944' }}
 jobs:
   verify:
-    if: >-
-      github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_commit.message == 'Renewal: complete research round 630')
+    # Start only on the scoped workflow edit or an explicit manual dispatch.
     strategy:
       fail-fast: false
       matrix:
@@ -34,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Require the confirmed R631 fixture and original run
         env:
