@@ -543,7 +543,7 @@ function renderPolicy(d){
  $('lab-policy-history-coevolution').hidden=!actualCoevolution;
  $('lab-policy-history-stability').hidden=!actualStable;
  $('lab-policy-high-label').hidden=stablePolicy; $('lab-policy-high-desc').hidden=stablePolicy;
- $('lab-history-originality-heading').textContent=actualStable?'進化・独自中央値':'進化中央値';
+ $('lab-history-originality-heading').textContent=actualStable?'独自中央値':'進化中央値';
  for(const el of document.querySelectorAll('[data-single-text]')){
   el.dataset.legacyText??=el.textContent;
   el.textContent=single?el.dataset.singleText:el.dataset.legacyText;
