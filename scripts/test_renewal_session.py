@@ -33,6 +33,15 @@ with TemporaryDirectory() as d:
             session.accept_file(source)
         assert session.path(mid).read_bytes()==original
         assert read_envelope(session.path(mid))==env
+        if hasattr(session,"_accepted_files"):
+            # The cached envelope must never conceal a damaged durable file.
+            session.path(mid).write_bytes(b"broken checkpoint")
+            try:session.finish({})
+            except ValueError as exc:
+                assert mid in str(exc),"cached checkpoint concealed corruption"
+            else:raise AssertionError("corrupt checkpoint finalized")
+            session.accept_file(source)
+            assert session.path(mid).read_bytes()==original
         source.write_bytes(b"invalid gzip")
         try:session.accept_file(source)
         except (OSError,EOFError,ValueError):pass

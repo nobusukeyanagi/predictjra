@@ -61,7 +61,8 @@ def worker(plan,mid,root,cache):
     t=plan["tasks"][mid]
     payload=evaluate_model(t["model"],t["theories"],source_commit=plan["sourceCommit"],
                            raw_commit=plan["rawCommit"],years=plan["years"],root=root,cache=cache,
-                           review=bool(plan.get("reviewPortable") and mid in {m["modelIdentity"] for m in plan["layout"]["models"]}))
+                           review=bool(plan.get("reviewPortable") and mid in {m["modelIdentity"] for m in plan["layout"]["models"]}),
+                           worker_logistic=True)
     if payload["modelId"]!=mid:raise ValueError("worker model mismatch")
     return {"planIdentity":plan["identity"],"result":payload}
 

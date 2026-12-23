@@ -204,15 +204,26 @@ class Novelty:
         rows,sample=self.stream(mid)
         return [rows[i] for i in sample]
 
+    @lru_cache(maxsize=12)
+    def sample_contexts(self,mid):
+        # Bounded to the twelve models; full fallback remains independent.
+        from .renewal_worker import prepare_prediction
+        return [prepare_prediction(self.models[mid],d,r,e,h)
+                for d,r,e,h in self.sample_stream(mid)]
+
     @lru_cache(maxsize=2048)
     def vectors(self, mid, key, full):
-        from .renewal_worker import predict_rules
+        from .renewal_worker import predict_rules, predict_prepared
         from select_renewal_parents import encode
-        rows = self.stream(mid)[0] if full else self.sample_stream(mid)
         picks = []
-        for d,r,e,h in rows:
-            p = predict_rules(self.models[mid], [self.rules[key]], d,r,e,h)[0]
-            picks.append([*p["axes"],*p["opponents"]])
+        if full:
+            for d,r,e,h in self.stream(mid)[0]:
+                p = predict_rules(self.models[mid], [self.rules[key]], d,r,e,h)[0]
+                picks.append([*p["axes"],*p["opponents"]])
+        else:
+            for context in self.sample_contexts(mid):
+                p = predict_prepared(context,[self.rules[key]])[0]
+                picks.append([*p["axes"],*p["opponents"]])
         return encode(picks)
 
     def __call__(self, model, candidate, references):

@@ -7,6 +7,7 @@ verified. No automatic cutover or production adoption is performed here.
 from pathlib import Path
 from copy import deepcopy
 import re
+from hashlib import sha256
 from .renewal_round import make_plan,validate_plan,read_envelope,write_envelope,worker,merge
 from .renewal_layout import fingerprint
 from .renewal_boundary import validate_record
@@ -43,6 +44,7 @@ def check_worker(plan,mid,envelope):
 class Session:
     def __init__(self,directory,plan=None):
         self.directory=Path(directory)
+        self._accepted_files={}
         path=self.directory/"plan.json.gz"
         if path.exists():
             self.plan=read_envelope(path)
@@ -70,6 +72,9 @@ class Session:
         mid=envelope["result"]["modelId"]
         check_worker(self.plan,mid,envelope)
         self._accept_verified(mid,envelope,data)
+        # Cache only the decoded envelope from authenticated artifact bytes.
+        # The durable checkpoint is still checked against those exact bytes.
+        self._accepted_files[mid]=(sha256(data).digest(),envelope)
 
     def _accept_verified(self,mid,envelope,compressed=None):
         path=self.path(mid)
@@ -100,7 +105,16 @@ class Session:
         # do not decompress the same payload in pending() and then again.
         missing=[];envelopes=[]
         for mid in sorted(self.plan["tasks"]):
-            try:envelopes.append(check_worker(self.plan,mid,read_envelope(self.path(mid))))
+            try:
+                cached=self._accepted_files.pop(mid,None)
+                if cached is None:
+                    envelope=check_worker(self.plan,mid,read_envelope(self.path(mid)))
+                else:
+                    data=self.path(mid).read_bytes()
+                    # A modified or missing checkpoint must not be hidden by
+                    # an in-memory cache. Resumed checkpoints use the old path.
+                    envelope=cached[1] if sha256(data).digest()==cached[0] else check_worker(self.plan,mid,read_envelope_bytes(data))
+                envelopes.append(envelope)
             except (OSError,EOFError,ValueError,KeyError,TypeError):missing.append(mid)
         if missing:
             print("RENEWAL INCOMPLETE",len(missing),flush=True)

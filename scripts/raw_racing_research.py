@@ -215,12 +215,13 @@ def parallel_fit_available():
                             ("OMP_NUM_THREADS","OPENBLAS_NUM_THREADS","MKL_NUM_THREADS"))
 
 
-def fit_index_pair(config,x,wins,places,*,parallel=None):
+def fit_index_pair(config,x,wins,places,*,parallel=None,worker_logistic=False):
     # Same inputs, estimator seeds, ordering and refit dates as serial fitting.
-    # Only histogram learners use this path; keep other estimators unchanged.
+    # Logistic fits may opt in only in a dedicated model Worker.
     w,p=index_estimators(config)
     enabled=parallel_fit_available() if parallel is None else parallel
-    if enabled and config.get("algorithm","histogram")=="histogram":
+    algorithm=config.get("algorithm","histogram")
+    if enabled and (algorithm=="histogram" or (worker_logistic and algorithm=="logistic")):
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=2) as pool:
             first=pool.submit(w.fit,x,wins)
@@ -233,7 +234,7 @@ def fit_index_pair(config,x,wins,places,*,parallel=None):
     return w,p
 
 
-def walk_forward_index_scores(config,days,read_day,*,target_day=None,pending_days=(),capture_target=None):
+def walk_forward_index_scores(config,days,read_day,*,target_day=None,pending_days=(),capture_target=None,worker_logistic=False):
     # Only earlier completed days enter the feature history and training.
     from time import perf_counter
     phase=defaultdict(float);fits=0;started=perf_counter()
@@ -267,7 +268,11 @@ def walk_forward_index_scores(config,days,read_day,*,target_day=None,pending_day
         if len(training)>=MIN_TRAIN_ROWS and i-last_fit>=config["refit"]:
             tick=perf_counter()
             x=np.asarray(training[-config["window"]:],dtype=float)
-            model=fit_index_pair(config,x,wins[-len(x):],places[-len(x):]);last_fit=i
+            if worker_logistic and config.get("algorithm")=="logistic":
+                model=fit_index_pair(config,x,wins[-len(x):],places[-len(x):],worker_logistic=True)
+            else:
+                model=fit_index_pair(config,x,wins[-len(x):],places[-len(x):])
+            last_fit=i
             phase["fit"]+=perf_counter()-tick;fits+=1
         if day==target_day and capture_target is not None:
             # Capture the fully trained state exactly at the target boundary.

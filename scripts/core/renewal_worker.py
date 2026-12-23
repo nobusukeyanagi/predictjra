@@ -126,7 +126,7 @@ def settle_rule_picks(picks,result,buckets):
     for pick,targets in grouped.values():
         old.add_many(pick,result,*targets)
 
-def evaluate_model(model,theories,*,source_commit,raw_commit,years,root,cache,review=False,score_capture=None):
+def evaluate_model(model,theories,*,source_commit,raw_commit,years,root,cache,review=False,score_capture=None,worker_logistic=False):
     import continuous_lab as lab
     import logic_lab as old
     import raw_racing_research as raw
@@ -195,7 +195,8 @@ def evaluate_model(model,theories,*,source_commit,raw_commit,years,root,cache,re
             score_dir=cache/"index-scores"
             stored=ix.load_scores(score_dir,key,exp)
             generated=[] if stored is None else None
-            stream=iter(stored) if stored is not None else raw.walk_forward_index_scores(config,all_days,reader(root,raw_commit))
+            kwargs={"worker_logistic":True} if worker_logistic else {}
+            stream=iter(stored) if stored is not None else raw.walk_forward_index_scores(config,all_days,reader(root,raw_commit),**kwargs)
             for (day,r,hs),entry in zip(races,stream,strict=True):
                 if entry["horses"]!=[int(h["no"]) for h in hs]:raise ValueError("runner mismatch")
                 if generated is not None:generated.append(entry)
