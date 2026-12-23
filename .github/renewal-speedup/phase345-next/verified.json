@@ -1,0 +1,40 @@
+{
+  "status": "exact-match",
+  "round": 642,
+  "run": "51273762443",
+  "plan": "ce008aa8e5fc224bb9dcc4af668b816762953874c399cfcfbcdb0dc33b38a25d",
+  "patch": "ba4198c0b51e75c000d354d024542bdb164139a19f9671b9077b58b86215850c",
+  "verifier": "d8a75eb5b768a13a1944d53462a1766dca4ba17433e26af96861c718dba4a786",
+  "baselineRuntime": "7ce1cef4e49411c08aedac6e7a199f885c0299d0d53af0cb925352952de04e00",
+  "candidateRuntime": "fb59981945bbf496f53cba2de962677d005c6f2013bfba81499e6573d3dfcd43",
+  "equalVectors": 201,
+  "theories": 144,
+  "models": 12,
+  "worker": {
+    "model": "ea0dfbd851908f9e6e9e46e1cb85b40d8f8766e94ac84739dbb8b1805042280c",
+    "seconds": 175.777,
+    "fitSeconds": 18.606,
+    "fits": 94,
+    "parallelFits": 94,
+    "theories": 12,
+    "races": 22032
+  },
+  "timing": {
+    "novelty": [
+      192.247,
+      185.445
+    ],
+    "worker": [
+      188.231,
+      175.777
+    ],
+    "fit": [
+      28.237,
+      18.606
+    ],
+    "merge": [
+      16.948,
+      10.042
+    ]
+  }
+}
