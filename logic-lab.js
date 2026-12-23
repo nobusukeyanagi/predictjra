@@ -333,8 +333,9 @@ function renderParentPools(d){
     number.classList.add('lab-parent-changed');
     const targetGroup=e.nextGroup==='maintain'&&d.renewal?.coevolutionStart===601&&d.renewal?.parents?.expansion?.some(p=>p.modelId===e.modelId)?'improve':e.nextGroup;
     const target=ALLOCATION_GROUPS.find(([key])=>key===targetGroup);
-    number.style.color='#c62828';
-    number.setAttribute('aria-label',label+' '+(target?target[1]+'に':'')+'昇格');
+    if(target)number.style.color=target[2];
+    const targetLabel=targetGroup==='improve'&&d.renewal?.stabilityPolicyStart===606?'独自':target?.[1];
+    number.setAttribute('aria-label',label+' '+(targetLabel?targetLabel+'に':'')+'昇格');
    }else if(e?.status==='retired'){
     number.classList.add('lab-parent-retired');
     number.setAttribute('aria-label',label+' 引退');
