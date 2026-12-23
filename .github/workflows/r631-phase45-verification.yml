@@ -1,0 +1,79 @@
+name: 09 第4・第5弾高速化候補隔離検証
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Original completed R631 operational workflow run ID'
+        required: true
+        type: string
+  workflow_run:
+    workflows: ["02 理論研究"]
+    types: [completed]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: predictjra-phase45-r631-verification
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+  SOURCE_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+jobs:
+  verify:
+    if: >-
+      github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_commit.message == 'Renewal: complete research round 630')
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [phase4, phase5]
+    name: ${{ matrix.phase }} exact comparison
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Require the confirmed R631 fixture and original run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          test "$(jq -er .round data/history_cache/continuous_lab/state.json)" -gt 631
+          test -f data/history_cache/continuous_lab/rounds/631/report.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" > "$RUNNER_TEMP/source-run.json"
+          jq -e '.name=="02 理論研究" and .status=="completed" and .conclusion=="success"' "$RUNNER_TEMP/source-run.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/jobs?per_page=100" > "$RUNNER_TEMP/source-jobs.json"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.18'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.SOURCE_RUN_ID }}
+          pattern: renewal-operational-*
+          path: ${{ runner.temp }}/phase45-workers
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        if: matrix.phase == 'phase5'
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.SOURCE_RUN_ID }}
+          name: renewal-incumbent-control
+          path: ${{ runner.temp }}/phase45-incumbent
+      - name: Independently benchmark against exact frozen worker evidence
+        env:
+          PYTHONPATH: scripts
+          PHASE: ${{ matrix.phase }}
+        run: |
+          python .github/renewal-speedup/phase45/verify.py "$PHASE" "$RUNNER_TEMP/phase45-workers" "$RUNNER_TEMP/phase45-incumbent" "$RUNNER_TEMP/source-jobs.json" "$RUNNER_TEMP/phase45-work" "$RUNNER_TEMP/$PHASE-report.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.phase }}-r631-comparison
+          path: ${{ runner.temp }}/${{ matrix.phase }}-report.json
+          if-no-files-found: error
