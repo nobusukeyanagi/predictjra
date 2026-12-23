@@ -1,0 +1,60 @@
+name: 08 第3弾高速化候補隔離検証
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["02 理論研究"]
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: predictjra-phase3-r631-verification
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+jobs:
+  verify:
+    # Only the normal continuation after R630 can automatically trigger this
+    # one-round experiment; manual dispatch remains available for recovery.
+    if: >-
+      github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_commit.message == 'Renewal: complete research round 630')
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Require the completed R631 fixture
+        run: |
+          test "$(jq -er .round data/history_cache/continuous_lab/state.json)" -gt 631
+          test -f data/history_cache/continuous_lab/rounds/631/report.json
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.18'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Compute exact compatible cache prefix
+        id: scope
+        env:
+          PYTHONPATH: scripts
+        run: |
+          runtime="$(python -c 'from pathlib import Path; from core.research_runtime import identity; from core.renewal_layout import fingerprint; print(fingerprint(identity(Path.cwd())))')"
+          echo "prefix=renewal-generation-v1-$RUNNER_OS_NAME-$runtime-" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: .ci-renewal-cache/generation
+          key: ${{ steps.scope.outputs.prefix }}${{ github.event.workflow_run.id || 'phase3-manual' }}-${{ github.event.workflow_run.run_attempt || '0' }}
+          restore-keys: ${{ steps.scope.outputs.prefix }}
+      - name: Compare baseline and candidate exact R631 prediction vectors
+        env:
+          PYTHONPATH: scripts
+        run: |
+          python .github/renewal-speedup/phase3/verify.py "$PWD/.ci-renewal-cache/generation" "$RUNNER_TEMP/phase3-work" "$RUNNER_TEMP/phase3-report.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: phase3-r631-comparison
+          path: ${{ runner.temp }}/phase3-report.json
+          if-no-files-found: error
