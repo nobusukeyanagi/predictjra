@@ -2,6 +2,10 @@
 # Historical entry point retained for the running research workflow.
 # Apply both verified speedups atomically before freezing the next round.
 set -euo pipefail
+if [[ -f .github/renewal-rule-order-next/activate.sh ]]; then
+  bash .github/renewal-rule-order-next/activate.sh
+  exit 0
+fi
 first=.github/renewal-next
 second=.github/renewal-parallel-next
 store=data/history_cache/continuous_lab
