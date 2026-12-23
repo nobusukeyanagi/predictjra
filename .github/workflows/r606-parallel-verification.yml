@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths:
       - '.github/renewal-parallel-next/parallel.patch'
-      - '.github/workflows/r606-parallel-verification.yml'
 permissions:
   contents: write
 concurrency:
@@ -35,8 +34,9 @@ jobs:
             git apply --index .github/renewal-next/generation-retention.patch
           fi
           git apply --index .github/renewal-parallel-next/parallel.patch
-          env -u GITHUB_OUTPUT PYTHONPATH=scripts python scripts/test_generation_cache_retention.py
-          env -u GITHUB_OUTPUT PYTHONPATH=scripts python scripts/test_novelty_prefetch.py
+          # These test modules exist only after the staged patches above.
+          env -u GITHUB_OUTPUT PYTHONPATH=scripts python -m test_generation_cache_retention
+          env -u GITHUB_OUTPUT PYTHONPATH=scripts python -m test_novelty_prefetch
       - name: Verify exact frozen R627 generation with two processes
         env:
           PYTHONPATH: scripts
