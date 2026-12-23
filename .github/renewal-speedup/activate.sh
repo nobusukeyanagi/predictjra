@@ -5,4 +5,6 @@
 set -euo pipefail
 if [[ -f .github/renewal-next/activate.sh ]]; then
   bash .github/renewal-next/activate.sh
+elif [[ -f .github/renewal-parallel-next/activate.sh && -f .github/renewal-parallel-next/verified.json ]]; then
+  bash .github/renewal-parallel-next/activate.sh
 fi
