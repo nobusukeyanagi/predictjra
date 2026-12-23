@@ -12,6 +12,7 @@ from pathlib import Path
 import candidate_lineage
 import display_clock
 import historical_best
+import model_ancestry
 import parent_rule_display
 import public_identifiers
 
@@ -46,6 +47,7 @@ def finalize_dashboard(path, audit=audit_original_numbers):
     public_identifiers.normalize(data)
     public_identifiers.verify_dashboard(data)
     candidate_lineage.enrich(data)
+    model_ancestry.enrich(data)
     write_dashboard(path, data)
 
 

@@ -207,3 +207,17 @@ index 0000000..b41e872
 +
 +if __name__=="__main__":
 +    unittest.main()
+diff --git a/scripts/test_renewal_coevolution_plan.py b/scripts/test_renewal_coevolution_plan.py
+index 43390bc..08558a5 100644
+--- a/scripts/test_renewal_coevolution_plan.py
++++ b/scripts/test_renewal_coevolution_plan.py
+@@ -14,6 +14,9 @@ from test_renewal_coevolution import fixture, model, rule
+ class FakeNovelty:
+     def __init__(self,*args):
+         self.accepted=0
++    def prime_samples(self):
++        # Offline fixture has no score stream to prefetch.
++        pass
+     def __call__(self,*args):
+         self.accepted+=1
+         return True

@@ -373,9 +373,15 @@ function renderParentPools(d){
    const onDuel=!!e?.theoryNumber&&e===duel;
    if(onDuel){
     number.setAttribute('aria-label',(number.getAttribute('aria-label')||label)+' 探索との対決当番');
-    number.title='探索との対決当番';
    }
-   cells.push({content:number,c:onDuel?'lab-parent-duel':null},scoreText(e?.researchScore),scoreText(e?.checkScore));
+   let content=number;
+   if(e&&Object.hasOwn(e,'ancestorTheoryNumber')){
+    const ancestor=node('span',e.ancestorTheoryNumber||'―','lab-parent-ancestor');
+    ancestor.setAttribute('aria-label','祖先 '+(e.ancestorTheoryNumber||'不明'));
+    content=node('div',null,'lab-parent-number');
+    content.append(number,ancestor);
+   }
+   cells.push({content,c:onDuel?'lab-parent-duel':null},scoreText(e?.researchScore),scoreText(e?.checkScore));
   }
   row(body,cells);
  }

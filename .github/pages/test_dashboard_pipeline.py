@@ -42,12 +42,13 @@ def test_pipeline():
             patch.object(pipeline.public_identifiers, "normalize", normalize),
             patch.object(pipeline.public_identifiers, "verify_dashboard", verify),
             patch.object(pipeline.candidate_lineage, "enrich", stage("lineage")),
+            patch.object(pipeline.model_ancestry, "enrich", stage("ancestry")),
         ):
             path.write_text('{"theoryNumber":"R290-01"}', encoding="utf-8")
             pipeline.finalize_dashboard(path, audit)
-            assert stages == ["clock", "rules", "pools", "best", "audit", "normalize", "verify", "lineage"]
+            assert stages == ["clock", "rules", "pools", "best", "audit", "normalize", "verify", "lineage", "ancestry"]
             result = json.loads(path.read_text(encoding="utf-8"))
-            assert result["theoryNumber"] == "R290-01" and result["lineage"]
+            assert result["theoryNumber"] == "R290-01" and result["lineage"] and result["ancestry"]
 
             def reject(path):
                 raise ValueError("rejected original-number audit")

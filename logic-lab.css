@@ -36,6 +36,7 @@
 .lab-history-table col{width:10%}
 .lab-parent-table td:first-child{text-align:center}
 .lab-parent-table td strong{display:block;font-weight:700}
+.lab-parent-table .lab-parent-ancestor{display:block;font-size:calc(var(--lab-table-font) - 2px);line-height:1.2;font-weight:400;color:var(--muted);white-space:nowrap}
 .lab-parent-table td strong.lab-parent-retired{text-decoration:line-through}
 .lab-parent-table td.lab-parent-duel{background:var(--lab-table-period-fill)}
 .lab-history-table tbody td{font-weight:400}
