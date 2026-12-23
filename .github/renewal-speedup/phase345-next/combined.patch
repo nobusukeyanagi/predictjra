@@ -1,0 +1,184 @@
+diff --git a/scripts/core/renewal_coevolution_plan.py b/scripts/core/renewal_coevolution_plan.py
+index 76fdfe9..02bed63 100644
+--- a/scripts/core/renewal_coevolution_plan.py
++++ b/scripts/core/renewal_coevolution_plan.py
+@@ -204,15 +204,26 @@ class Novelty:
+         rows,sample=self.stream(mid)
+         return [rows[i] for i in sample]
+ 
++    @lru_cache(maxsize=12)
++    def sample_contexts(self,mid):
++        # Bounded to the twelve models; full fallback remains independent.
++        from .renewal_worker import prepare_prediction
++        return [prepare_prediction(self.models[mid],d,r,e,h)
++                for d,r,e,h in self.sample_stream(mid)]
++
+     @lru_cache(maxsize=2048)
+     def vectors(self, mid, key, full):
+-        from .renewal_worker import predict_rules
++        from .renewal_worker import predict_rules, predict_prepared
+         from select_renewal_parents import encode
+-        rows = self.stream(mid)[0] if full else self.sample_stream(mid)
+         picks = []
+-        for d,r,e,h in rows:
+-            p = predict_rules(self.models[mid], [self.rules[key]], d,r,e,h)[0]
+-            picks.append([*p["axes"],*p["opponents"]])
++        if full:
++            for d,r,e,h in self.stream(mid)[0]:
++                p = predict_rules(self.models[mid], [self.rules[key]], d,r,e,h)[0]
++                picks.append([*p["axes"],*p["opponents"]])
++        else:
++            for context in self.sample_contexts(mid):
++                p = predict_prepared(context,[self.rules[key]])[0]
++                picks.append([*p["axes"],*p["opponents"]])
+         return encode(picks)
+ 
+     def __call__(self, model, candidate, references):
+diff --git a/scripts/core/renewal_round.py b/scripts/core/renewal_round.py
+index 10da597..683ba11 100644
+--- a/scripts/core/renewal_round.py
++++ b/scripts/core/renewal_round.py
+@@ -61,7 +61,8 @@ def worker(plan,mid,root,cache):
+     t=plan["tasks"][mid]
+     payload=evaluate_model(t["model"],t["theories"],source_commit=plan["sourceCommit"],
+                            raw_commit=plan["rawCommit"],years=plan["years"],root=root,cache=cache,
+-                           review=bool(plan.get("reviewPortable") and mid in {m["modelIdentity"] for m in plan["layout"]["models"]}))
++                           review=bool(plan.get("reviewPortable") and mid in {m["modelIdentity"] for m in plan["layout"]["models"]}),
++                           worker_logistic=True)
+     if payload["modelId"]!=mid:raise ValueError("worker model mismatch")
+     return {"planIdentity":plan["identity"],"result":payload}
+ 
+diff --git a/scripts/core/renewal_session.py b/scripts/core/renewal_session.py
+index 79fdbc9..8c6b262 100644
+--- a/scripts/core/renewal_session.py
++++ b/scripts/core/renewal_session.py
+@@ -7,6 +7,7 @@ verified. No automatic cutover or production adoption is performed here.
+ from pathlib import Path
+ from copy import deepcopy
+ import re
++from hashlib import sha256
+ from .renewal_round import make_plan,validate_plan,read_envelope,write_envelope,worker,merge
+ from .renewal_layout import fingerprint
+ from .renewal_boundary import validate_record
+@@ -43,6 +44,7 @@ def check_worker(plan,mid,envelope):
+ class Session:
+     def __init__(self,directory,plan=None):
+         self.directory=Path(directory)
++        self._accepted_files={}
+         path=self.directory/"plan.json.gz"
+         if path.exists():
+             self.plan=read_envelope(path)
+@@ -70,6 +72,9 @@ class Session:
+         mid=envelope["result"]["modelId"]
+         check_worker(self.plan,mid,envelope)
+         self._accept_verified(mid,envelope,data)
++        # Cache only the decoded envelope from authenticated artifact bytes.
++        # The durable checkpoint is still checked against those exact bytes.
++        self._accepted_files[mid]=(sha256(data).digest(),envelope)
+ 
+     def _accept_verified(self,mid,envelope,compressed=None):
+         path=self.path(mid)
+@@ -100,7 +105,16 @@ class Session:
+         # do not decompress the same payload in pending() and then again.
+         missing=[];envelopes=[]
+         for mid in sorted(self.plan["tasks"]):
+-            try:envelopes.append(check_worker(self.plan,mid,read_envelope(self.path(mid))))
++            try:
++                cached=self._accepted_files.pop(mid,None)
++                if cached is None:
++                    envelope=check_worker(self.plan,mid,read_envelope(self.path(mid)))
++                else:
++                    data=self.path(mid).read_bytes()
++                    # A modified or missing checkpoint must not be hidden by
++                    # an in-memory cache. Resumed checkpoints use the old path.
++                    envelope=cached[1] if sha256(data).digest()==cached[0] else check_worker(self.plan,mid,read_envelope_bytes(data))
++                envelopes.append(envelope)
+             except (OSError,EOFError,ValueError,KeyError,TypeError):missing.append(mid)
+         if missing:
+             print("RENEWAL INCOMPLETE",len(missing),flush=True)
+diff --git a/scripts/core/renewal_worker.py b/scripts/core/renewal_worker.py
+index a0bb38d..abfe040 100644
+--- a/scripts/core/renewal_worker.py
++++ b/scripts/core/renewal_worker.py
+@@ -126,7 +126,7 @@ def settle_rule_picks(picks,result,buckets):
+     for pick,targets in grouped.values():
+         old.add_many(pick,result,*targets)
+ 
+-def evaluate_model(model,theories,*,source_commit,raw_commit,years,root,cache,review=False,score_capture=None):
++def evaluate_model(model,theories,*,source_commit,raw_commit,years,root,cache,review=False,score_capture=None,worker_logistic=False):
+     import continuous_lab as lab
+     import logic_lab as old
+     import raw_racing_research as raw
+@@ -195,7 +195,8 @@ def evaluate_model(model,theories,*,source_commit,raw_commit,years,root,cache,re
+             score_dir=cache/"index-scores"
+             stored=ix.load_scores(score_dir,key,exp)
+             generated=[] if stored is None else None
+-            stream=iter(stored) if stored is not None else raw.walk_forward_index_scores(config,all_days,reader(root,raw_commit))
++            kwargs={"worker_logistic":True} if worker_logistic else {}
++            stream=iter(stored) if stored is not None else raw.walk_forward_index_scores(config,all_days,reader(root,raw_commit),**kwargs)
+             for (day,r,hs),entry in zip(races,stream,strict=True):
+                 if entry["horses"]!=[int(h["no"]) for h in hs]:raise ValueError("runner mismatch")
+                 if generated is not None:generated.append(entry)
+diff --git a/scripts/raw_racing_research.py b/scripts/raw_racing_research.py
+index 7c9a118..24f4a73 100644
+--- a/scripts/raw_racing_research.py
++++ b/scripts/raw_racing_research.py
+@@ -215,12 +215,13 @@ def parallel_fit_available():
+                             ("OMP_NUM_THREADS","OPENBLAS_NUM_THREADS","MKL_NUM_THREADS"))
+ 
+ 
+-def fit_index_pair(config,x,wins,places,*,parallel=None):
++def fit_index_pair(config,x,wins,places,*,parallel=None,worker_logistic=False):
+     # Same inputs, estimator seeds, ordering and refit dates as serial fitting.
+-    # Only histogram learners use this path; keep other estimators unchanged.
++    # Logistic fits may opt in only in a dedicated model Worker.
+     w,p=index_estimators(config)
+     enabled=parallel_fit_available() if parallel is None else parallel
+-    if enabled and config.get("algorithm","histogram")=="histogram":
++    algorithm=config.get("algorithm","histogram")
++    if enabled and (algorithm=="histogram" or (worker_logistic and algorithm=="logistic")):
+         from concurrent.futures import ThreadPoolExecutor
+         with ThreadPoolExecutor(max_workers=2) as pool:
+             first=pool.submit(w.fit,x,wins)
+@@ -233,7 +234,7 @@ def fit_index_pair(config,x,wins,places,*,parallel=None):
+     return w,p
+ 
+ 
+-def walk_forward_index_scores(config,days,read_day,*,target_day=None,pending_days=(),capture_target=None):
++def walk_forward_index_scores(config,days,read_day,*,target_day=None,pending_days=(),capture_target=None,worker_logistic=False):
+     # Only earlier completed days enter the feature history and training.
+     from time import perf_counter
+     phase=defaultdict(float);fits=0;started=perf_counter()
+@@ -267,7 +268,11 @@ def walk_forward_index_scores(config,days,read_day,*,target_day=None,pending_day
+         if len(training)>=MIN_TRAIN_ROWS and i-last_fit>=config["refit"]:
+             tick=perf_counter()
+             x=np.asarray(training[-config["window"]:],dtype=float)
+-            model=fit_index_pair(config,x,wins[-len(x):],places[-len(x):]);last_fit=i
++            if worker_logistic and config.get("algorithm")=="logistic":
++                model=fit_index_pair(config,x,wins[-len(x):],places[-len(x):],worker_logistic=True)
++            else:
++                model=fit_index_pair(config,x,wins[-len(x):],places[-len(x):])
++            last_fit=i
+             phase["fit"]+=perf_counter()-tick;fits+=1
+         if day==target_day and capture_target is not None:
+             # Capture the fully trained state exactly at the target boundary.
+diff --git a/scripts/test_renewal_session.py b/scripts/test_renewal_session.py
+index 505ef43..aaffd86 100644
+--- a/scripts/test_renewal_session.py
++++ b/scripts/test_renewal_session.py
+@@ -33,6 +33,15 @@ with TemporaryDirectory() as d:
+             session.accept_file(source)
+         assert session.path(mid).read_bytes()==original
+         assert read_envelope(session.path(mid))==env
++        if hasattr(session,"_accepted_files"):
++            # The cached envelope must never conceal a damaged durable file.
++            session.path(mid).write_bytes(b"broken checkpoint")
++            try:session.finish({})
++            except ValueError as exc:
++                assert mid in str(exc),"cached checkpoint concealed corruption"
++            else:raise AssertionError("corrupt checkpoint finalized")
++            session.accept_file(source)
++            assert session.path(mid).read_bytes()==original
+         source.write_bytes(b"invalid gzip")
+         try:session.accept_file(source)
+         except (OSError,EOFError,ValueError):pass
