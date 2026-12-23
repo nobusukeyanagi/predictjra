@@ -10,6 +10,8 @@ from core.selection_score_cache import canonical, digest
 
 VERSION = 1
 MAX_FILES = 8
+# Generation visits up to twelve models, then revisits them for exact novelty.
+GENERATION_MAX_FILES = 24
 MAX_COMPRESSED = 64 * 1024 * 1024
 MAX_RAW = 256 * 1024 * 1024
 
@@ -88,7 +90,12 @@ def load_scores(directory, key, expected):
         rows = item["rows"]
         if item["version"] != VERSION or item["key"] != key or item["digest"] != digest(rows):
             return None
-        return rows if validate_rows(rows, expected) else None
+        if not validate_rows(rows, expected):
+            return None
+        if directory.parent.name == "generation":
+            try: os.utime(path, None)  # keep verified active-round scores hot
+            except OSError: pass
+        return rows
     except (OSError, EOFError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
         return None
 
@@ -105,7 +112,8 @@ def save_scores(directory, key, rows, expected):
             return False
         atomic_write_bytes(directory / (key + ".json.gz"), compressed)
         files = sorted(directory.glob("*.json.gz"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
-        for path in files[MAX_FILES:]:
+        limit = GENERATION_MAX_FILES if directory.parent.name == "generation" else MAX_FILES
+        for path in files[limit:]:
             path.unlink(missing_ok=True)
         if os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:

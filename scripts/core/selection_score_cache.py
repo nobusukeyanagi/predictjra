@@ -13,6 +13,8 @@ from core.json_io import atomic_write_bytes
 
 VERSION = 1
 MAX_FILES = 8
+# Up to twelve models times five research years; the archive remains byte-bounded.
+GENERATION_MAX_FILES = 72
 MAX_COMPRESSED_BYTES = 64 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024
 
@@ -56,6 +58,9 @@ def load_scores(directory, key, expected, families):
                 horses = scores[family]
                 if not horses or any(h.get("is_winner") or h.get("is_top3") or h.get("win_payout") or h.get("win_payout_multiple") for h in horses):
                     return None
+        if directory.parent.name == "generation":
+            try: os.utime(path, None)  # only validated hits are refreshed
+            except OSError: pass
         return rows
     except (OSError, EOFError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
         return None
@@ -72,7 +77,8 @@ def save_scores(directory, key, rows):
         path = directory / (key + ".json.gz")
         atomic_write_bytes(path, compressed)
         old = sorted(directory.glob("*.json.gz"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
-        for p in old[MAX_FILES:]:
+        limit = GENERATION_MAX_FILES if directory.parent.name == "generation" else MAX_FILES
+        for p in old[limit:]:
             p.unlink(missing_ok=True)
         marker = os.environ.get("GITHUB_OUTPUT")
         if marker:

@@ -174,26 +174,33 @@ class Novelty:
         self.tests = 0
         self.strict_common = strict_common
         self.accepted_common=set()
+        self.prefetched_samples={}
+
+    def prime_samples(self):
+        from .renewal_novelty_prefetch import parallel_capacity, prefetch_sample_streams
+        if not parallel_capacity():
+            print("NOVELTY PREFETCH: insufficient parallel runner capacity; serial fallback",flush=True)
+            return False
+        try:
+            coverage, samples=prefetch_sample_streams(self.models,self.source,self.raw,self.root,self.cache)
+        except Exception as exc:
+            print("NOVELTY PREFETCH: serial fallback after",type(exc).__name__,str(exc)[:200],flush=True)
+            return False
+        self.coverage=coverage
+        self.prefetched_samples=samples
+        return True
 
     @lru_cache(maxsize=2)
     def stream(self, mid):
-        from .renewal_worker import evaluate_model
-        rows = []
-        w = evaluate_model(self.models[mid], [], source_commit=self.source, raw_commit=self.raw,
-                           years=RESEARCH_YEARS, root=self.root, cache=self.cache,
-                           score_capture=lambda day,r,e,h: rows.append((day,r,e,h)))
-        if self.coverage is None:
-            self.coverage = w["coverage"]
-        if self.coverage != w["coverage"]:
-            raise ValueError("novelty coverage mismatch")
-        expected = [str(r) for y in RESEARCH_YEARS for r in self.coverage[str(y)]]
-        if [str(r["raceId"]) for d,r,e,h in rows] != expected:
-            raise ValueError("novelty stream order mismatch")
-        sample = {str(r) for ids in sample_races(self.coverage).values() for r in ids}
-        return rows,[i for i,r in enumerate(expected) if r in sample]
+        from .renewal_novelty_prefetch import read_stream
+        coverage, rows, indices=read_stream(self.models[mid],self.source,self.raw,self.root,self.cache)
+        if self.coverage is None:self.coverage=coverage
+        if self.coverage!=coverage:raise ValueError("novelty coverage mismatch")
+        return rows,indices
 
     @lru_cache(maxsize=12)
     def sample_stream(self,mid):
+        if mid in self.prefetched_samples:return self.prefetched_samples[mid]
         rows,sample=self.stream(mid)
         return [rows[i] for i in sample]
 
@@ -256,6 +263,7 @@ def make_payload(n, parents, *, previous, previous_plan, rule_state, source_comm
     cultivation = policy.next_cultivation(n,parents,rows)
     models = policy.generate_models(n,parents,cultivation,seen_models=seen_models)
     novelty = Novelty(models,source_commit,raw_commit,root,cache,strict_common=True) if n>=STABILITY_POLICY_START else Novelty(models,source_commit,raw_commit,root,cache)
+    if n>=STABILITY_POLICY_START:novelty.prime_samples()
     banks = policy.generate_rule_banks(n,models,rows,common,novelty=novelty)
     layout = build_layout(n,models,banks["modelBanks"])
     tasks, refs = make_tasks(layout,parents)
