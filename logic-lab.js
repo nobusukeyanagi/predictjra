@@ -321,17 +321,13 @@ function parentModelTransition(e,renewal){
  return null;
 }
 
-// The table shows the completed round, not the current round's roster.
-// A promotion vacancy bypasses the duel, even when a rotation slot exists.
-function previousCultivationDuel(renewal,models){
+// The table shows the completed round. Rotate its five physical cultivation
+// slots even if a promotion vacancy bypasses the actual duel.
+function previousCultivationDuel(renewal,cultivation){
  const n=renewal?.previousModelRound;
  const start=['coevolution','stability'].includes(renewal?.previousModelLayout)?renewal?.coevolutionStart:renewal?.cultivationStart;
- const roles=['A','B','C','D','E'];
- if(!Number.isInteger(n)||!Number.isInteger(start)||n<start)return null;
- const available=models.filter(e=>e.nextGroup!=='maintain');
- const cultivated=available.filter(e=>e.group==='cultivate');
- if(roles.some(role=>cultivated.filter(e=>e.role===role).length!==1)||!available.some(e=>e.group==='explore'))return null;
- return cultivated.find(e=>e.role===roles[(n-start)%roles.length])||null;
+ if(!Number.isInteger(n)||!Number.isInteger(start)||n<start||cultivation.length!==6)return null;
+ return cultivation[(n-start)%5]||null;
 }
 
 function renderParentPools(d){
@@ -340,8 +336,8 @@ function renderParentPools(d){
  $('lab-parent-planned-note').hidden=!(plannedStable||(d.renewal?.coevolutionPlannedStart===601&&d.renewal?.coevolutionStart!==601));
  $('lab-parent-planned-note').textContent=plannedStable?'R605の確定結果（旧方式）。R606の親モデルは新方式の計画確定後に表示する。':'R600の確定結果（旧方式）。新方式の親モデルはR601の計画確定後に表示する。';
  const models=d.renewal?.previousModels||[];
- const duel=previousCultivationDuel(d.renewal,models);
  const cultivation=models.filter(e=>e.group==='cultivate'||e.group==='explore');
+ const duel=previousCultivationDuel(d.renewal,cultivation);
  const pools=[
   ['継承',models.filter(e=>e.group==='maintain').slice(0,3)],
   ...(['coevolution','stability'].includes(d.renewal?.previousModelLayout)||models.filter(e=>e.group==='maintain').length===6?
