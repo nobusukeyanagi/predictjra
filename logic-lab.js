@@ -302,6 +302,25 @@ function renderRawRacing(d){
  host.replaceChildren(...lines);
 }
 
+// Retained models share the internal "maintain" group, but the parent
+// table distinguishes the first three inheritance slots from originality.
+// Use the verified next parent membership, not the representative rule ID.
+function parentModelTransition(e,renewal){
+ if(!e||e.status==='retired')return null;
+ const split=renewal?.coevolutionStart===601;
+ const independent=split&&renewal?.parents?.expansion?.some(p=>p.modelId===e.modelId);
+ const inherited=split&&['score','stability'].some(role=>renewal?.parents?.[role]?.some(p=>p.modelId===e.modelId));
+ const targetGroup=e.nextGroup==='maintain'&&independent?'improve':e.nextGroup;
+ if(e.status==='promoted')return {targetGroup,action:'昇格'};
+ if(e.status==='continued'&&e.group==='maintain'&&e.nextGroup==='maintain'&&split&&
+    ['coevolution','stability'].includes(renewal?.previousModelLayout)&&
+    (independent||inherited)&&['score','stability','expansion'].includes(e.role)){
+  const sourceGroup=e.role==='expansion'?'improve':'maintain';
+  if(sourceGroup!==targetGroup)return {targetGroup,action:'区分変更'};
+ }
+ return null;
+}
+
 function renderParentPools(d){
  const body=$('lab-parent-pools');body.replaceChildren();
  const plannedStable=d.renewal?.stabilityPolicyPlannedStart===606&&!d.renewal?.stabilityPolicyStart;
@@ -329,13 +348,14 @@ function renderParentPools(d){
   for(let slot=0;slot<3;slot++){
    const e=entries[slot],label=e?.theoryNumber||'―';
    const number=node('strong',label);
-   if(e?.status==='promoted'){
+   const transition=parentModelTransition(e,d.renewal);
+   if(transition){
     number.classList.add('lab-parent-changed');
-    const targetGroup=e.nextGroup==='maintain'&&d.renewal?.coevolutionStart===601&&d.renewal?.parents?.expansion?.some(p=>p.modelId===e.modelId)?'improve':e.nextGroup;
+    const {targetGroup,action}=transition;
     const target=ALLOCATION_GROUPS.find(([key])=>key===targetGroup);
     if(target)number.style.color=target[2];
     const targetLabel=targetGroup==='improve'&&d.renewal?.stabilityPolicyStart===606?'独自':target?.[1];
-    number.setAttribute('aria-label',label+' '+(targetLabel?targetLabel+'に':'')+'昇格');
+    number.setAttribute('aria-label',label+' '+(targetLabel?targetLabel+'に':'')+action);
    }else if(e?.status==='retired'){
     number.classList.add('lab-parent-retired');
     number.setAttribute('aria-label',label+' 引退');
