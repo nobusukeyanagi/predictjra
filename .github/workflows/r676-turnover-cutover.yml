@@ -1,0 +1,93 @@
+name: R676 支配下・育成選考 切替
+on:
+  push:
+    branches: [transition/r676-turnover]
+    paths:
+      - '.github/turnover-r676/**'
+      - '.github/workflows/r676-turnover-cutover.yml'
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: predictjra-r676-turnover-cutover
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+jobs:
+  cutover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.18'
+      - name: Await completed R676 and require the explicit hold
+        run: |
+          set -euo pipefail
+          cp -R .github/turnover-r676 "$RUNNER_TEMP/turnover-r676"
+          for attempt in $(seq 1 75); do
+            git fetch --no-tags origin main
+            round=$(git show FETCH_HEAD:data/history_cache/continuous_lab/state.json | jq -er .round)
+            limit=$(git show FETCH_HEAD:scripts/research_maintenance.json | jq -er .pauseAfterRound)
+            [[ "$limit" == 676 ]] || { echo "::error::R676 hold missing"; exit 1; }
+            if [[ "$round" == 677 ]]; then
+              git checkout --detach FETCH_HEAD
+              test -f data/history_cache/continuous_lab/renewal_sessions/676/boundary.json.gz
+              test -f data/history_cache/continuous_lab/renewal_sessions/676/handoff.json.gz
+              test ! -e data/history_cache/continuous_lab/renewal_sessions/677/plan.json.gz
+              exit 0
+            fi
+            [[ "$round" == 676 ]] || { echo "::error::Unexpected live round $round"; exit 1; }
+            echo "Awaiting R676 confirmation (attempt $attempt)"
+            sleep 60
+          done
+          echo "::error::R676 did not complete in the verification window; hold retained"
+          exit 1
+      - name: Apply and validate the staged policy in the isolated checkout
+        run: |
+          set -euo pipefail
+          git apply --check "$RUNNER_TEMP/turnover-r676/turnover.patch"
+          git apply "$RUNNER_TEMP/turnover-r676/turnover.patch"
+          git diff --check
+          python -m pip install -r requirements.txt
+          python scripts/test_renewal_turnover.py
+          python scripts/test_renewal_coevolution.py
+          python scripts/test_renewal_stability_policy.py
+          node --check logic-lab.js
+          python "$RUNNER_TEMP/turnover-r676/verify.py"
+      - name: Atomically install verified R677 policy and release the hold
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$(jq -er .round data/history_cache/continuous_lab/state.json)" == 677 ]]
+          [[ "$(jq -er .pauseAfterRound scripts/research_maintenance.json)" == 676 ]]
+          test ! -e data/history_cache/continuous_lab/renewal_sessions/677/plan.json.gz
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("scripts/research_maintenance.json")
+          c=json.loads(p.read_text()); assert c["pauseAfterRound"]==676
+          c["pauseAfterRound"]=None
+          p.write_text(json.dumps(c,indent=2)+"\n")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add scripts/core/renewal_layout.py scripts/core/renewal_cultivation.py scripts/core/renewal_coevolution.py scripts/core/renewal_coevolution_boundary.py scripts/core/renewal_coevolution_plan.py scripts/build_lab_dashboard.py scripts/test_renewal_turnover.py scripts/research_maintenance.json logic-lab.js
+          git diff --cached --check
+          git commit -m "Research: apply R676 selection transition and fully new exploration from R677"
+          git fetch --no-tags origin main
+          if [[ "$(git rev-parse HEAD^)" != "$(git rev-parse FETCH_HEAD)" ]]; then
+            git diff --quiet HEAD^ FETCH_HEAD -- scripts requirements.txt logic-lab.js data/history_cache/continuous_lab
+            git rebase --no-autostash FETCH_HEAD
+          fi
+          git push origin HEAD:main
+          gh workflow run renewal-operational.yml --ref main
+          gh workflow run pages.yml --ref main

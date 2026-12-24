@@ -1,0 +1,359 @@
+--- a/scripts/core/renewal_layout.py
++++ b/scripts/core/renewal_layout.py
+@@ -15,6 +15,7 @@
+ RULE_ALLOCATION_START=376
+ STABILITY_POLICY_START=606
+ RULE_ORDER_START=640
++TURNOVER_BOUNDARY_START=676
+ COEVOLUTION_LAYOUT="renewal-coevolution-layout-v1"
+ STABILITY_LAYOUT="renewal-coevolution-layout-v2"
+ COEVOLUTION_LAYOUTS=(COEVOLUTION_LAYOUT, STABILITY_LAYOUT)
+--- a/scripts/core/renewal_cultivation.py
++++ b/scripts/core/renewal_cultivation.py
+@@ -84,3 +84,52 @@
+         slot=CULTIVATION_ROLES[(round_no-601-1)%5]
+         if explorers[0][metric]>result[slot][metric]:result[slot]=explorers[0]
+     return {r:result[r] for r in CULTIVATION_ROLES if r in result}
++
++
++def turnover_models(boundary_round, rows):
++    """Physical slots; R676 may contain extra explorers in vacant A-E slots."""
++    from .renewal_layout import TURNOVER_BOUNDARY_START
++    if boundary_round < TURNOVER_BOUNDARY_START:
++        raise ValueError("turnover is not active")
++    by_slot={}
++    for row in sorted(rows,key=lambda r:(-r["stability"],-r["researchScore"],r["id"])):
++        slot=(row["number"]-1)//12
++        if not 0<=slot<12:raise ValueError("invalid turnover model slot")
++        previous=by_slot.setdefault(slot,row)
++        if previous["modelId"]!=row["modelId"]:raise ValueError("inconsistent turnover model slot")
++    if set(by_slot)!=set(range(12)) or len({r["modelId"] for r in by_slot.values()})!=12:
++        raise ValueError("incomplete turnover models")
++    models=[by_slot[i] for i in range(12)]
++    if any(r["group"]!="maintain" for r in models[:6]) or models[11]["group"]!="explore":
++        raise ValueError("invalid turnover group order")
++    for i,r in enumerate(models[6:11]):
++        if r["group"]!="cultivate" or r["role"]!=CULTIVATION_ROLES[i]:
++            if not (boundary_round==TURNOVER_BOUNDARY_START and r["group"]=="explore"):
++                raise ValueError("invalid cultivation rotation")
++    return models
++
++
++def turnover_candidates(boundary_round, rows):
++    models=turnover_models(boundary_round,rows)
++    duty=(boundary_round-601)%5
++    return {r["modelId"] for r in models[:6]+[models[6+duty]]}
++
++
++def turnover_result(boundary_round, parents, rows):
++    """Six retained, four protected cultivation sources, one duel winner.
++    Stability-only duel; a tie keeps the first-stage nonselected model.
++    """
++    models=turnover_models(boundary_round,rows)
++    duty=(boundary_round-601)%5
++    allowed=turnover_candidates(boundary_round,rows)
++    occupied={r["modelId"] for group in parents.values() for r in group}
++    if len(occupied)!=6 or not occupied<=allowed:
++        raise ValueError("invalid turnover parent selection")
++    challenger=models[11]
++    leftover=next(r for r in models if r["modelId"] in allowed-occupied)
++    winner,loser=(challenger,leftover) if challenger["stability"]>leftover["stability"] else (leftover,challenger)
++    choices={slot:(winner if i==duty else models[6+i]) for i,slot in enumerate(CULTIVATION_ROLES)}
++    chosen={r["modelId"] for r in choices.values()}
++    if len(chosen)!=5 or occupied&chosen or len(occupied|chosen)!=11 or loser["modelId"] in occupied|chosen:
++        raise ValueError("invalid turnover allocation")
++    return choices,loser
+--- a/scripts/core/renewal_coevolution.py
++++ b/scripts/core/renewal_coevolution.py
+@@ -11,7 +11,7 @@
+ 
+ from .renewal_generation import (ATTEMPTS, FAMILIES, changed_paths, explore_model,
+                                  model_id, mutate_model, structure, theory_id)
+-from .renewal_layout import CULTIVATION_ROLES, ROLES, STABILITY_POLICY_START, RULE_ORDER_START
++from .renewal_layout import CULTIVATION_ROLES, ROLES, STABILITY_POLICY_START, RULE_ORDER_START, TURNOVER_BOUNDARY_START
+ from .renewal_rule_policy import canonical_rule, explore, mutate, rule_id
+ 
+ START = 601
+@@ -77,9 +77,14 @@
+     return result
+ 
+ 
+-def select_retained(rows, diversity, *, stable=False):
++def select_retained(rows, diversity, *, stable=False, boundary_round=None):
+     """Q1–Q3: 1 high, 2 stable, 3 sequential research × originality."""
+     remaining = [(stability_rank(rs) if stable else rs)[0] for rs in histories(rows).values()]
++    if boundary_round is not None and boundary_round>=TURNOVER_BOUNDARY_START:
++        from .renewal_cultivation import turnover_candidates
++        allowed=turnover_candidates(boundary_round,rows)
++        remaining=[r for r in remaining if r['modelId'] in allowed]
++        if len(remaining)!=7:raise ValueError('invalid seven-model selection')
+     selected = []
+     parents = {role: [] for role in ROLES}
+     def quality(row, role):
+@@ -124,6 +129,9 @@
+     validate_parents(parents)
+     histories(rows)
+     from .renewal_cultivation import coevolution_sources
++    if round_no>TURNOVER_BOUNDARY_START:
++        from .renewal_cultivation import turnover_result
++        return turnover_result(round_no-1,parents,rows)[0]
+     return coevolution_sources(round_no,parents,rows)
+ 
+ 
+@@ -169,6 +177,8 @@
+     if round_no < START or not set(cultivation) <= set(CULTIVATION_ROLES):
+         raise ValueError("invalid coevolution generation")
+     occupied = validate_parents(parents)
++    if round_no>TURNOVER_BOUNDARY_START and set(cultivation)!=set(CULTIVATION_ROLES):
++        raise ValueError('five cultivation slots required')
+     sources = list(cultivation.values())
+     mids = [model_id(p) for p in sources]
+     if occupied.intersection(mids) or len(set(mids)) != len(mids):
+@@ -234,7 +244,7 @@
+         for i, parent in enumerate(parents[role]):
+             record("maintain", role, parent, parent, "retained", i)
+     def explore_slot(role, seed):
+-        origin = choose_exploration(seed)
++        origin = 'new' if round_no>TURNOVER_BOUNDARY_START else choose_exploration(seed)
+         pool = retained if origin == "retained" else sources if origin == "cultivation" else []
+         # If all cultivation lineages were promoted, there is no legitimate
+         # cultivation parent. Record the exceptional fallback explicitly.
+--- a/scripts/core/renewal_coevolution_boundary.py
++++ b/scripts/core/renewal_coevolution_boundary.py
+@@ -12,7 +12,7 @@
+ from . import renewal_coevolution as policy
+ from .renewal_coevolution_plan import VERSION as LAYOUT_VERSION, validate_payload
+ from .renewal_generation import model_id
+-from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START
++from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START
+ from .renewal_boundary import evaluate_record, validate_record
+ from .renewal_rule_boundary_v2 import VERSION, validate_inputs
+ from .renewal_rule_policy import model_originality, fraction
+@@ -39,6 +39,11 @@
+     retained=policy.validate_parents(parents)
+     lookup={e["id"]:e for e in entries}
+     retired=deepcopy(plan["retired"])
++    if plan["round"]>TURNOVER_BOUNDARY_START:
++        from .renewal_cultivation import turnover_result
++        _,loser=turnover_result(plan["round"],parents,entries)
++        retired["A"].append({"retiredAt":plan["round"],"role":loser["role"],"parent":deepcopy(loser)})
++        return retired
+     for role in ROLES:
+         for p in plan["parents"][role]:
+             mid=model_id(p)
+@@ -85,7 +90,7 @@
+         pairs[a+":"+b]={"structure":st,"classes":parts,"rules":distances,"prediction":pred,"distance":value}
+         return value
+     stable=plan["round"]>=STABILITY_POLICY_START
+-    parents=policy.select_retained(entries,lambda a,b:pair(*sorted((a["modelId"],b["modelId"]))),stable=stable)
++    parents=policy.select_retained(entries,lambda a,b:pair(*sorted((a["modelId"],b["modelId"]))),stable=stable,boundary_round=plan['round'] if plan['round']>TURNOVER_BOUNDARY_START else None)
+     winner=entries[0]
+     ref=evaluate_record(incumbent,years)
+     checks={"researchImprovement":winner["researchScore"]>ref["researchScore"],
+@@ -140,7 +145,7 @@
+         if (st,parts,pred,value)!=(evidence["structure"],evidence["classes"],evidence["prediction"],evidence["distance"]):
+             raise ValueError("inconsistent selection pair evidence")
+         return value
+-    parents=policy.select_retained(entries,distance,stable=plan["round"]>=STABILITY_POLICY_START)
++    parents=policy.select_retained(entries,distance,stable=plan["round"]>=STABILITY_POLICY_START,boundary_round=plan["round"] if plan["round"]>TURNOVER_BOUNDARY_START else None)
+     if parents!=result["parents"] or used!=set(result["pairEvidence"]):
+         raise ValueError("invalid selected parents or pair evidence")
+     if retired_models(plan,entries,parents)!=result["retired"]:
+--- a/scripts/core/renewal_coevolution_plan.py
++++ b/scripts/core/renewal_coevolution_plan.py
+@@ -9,7 +9,7 @@
+ 
+ from . import renewal_coevolution as policy
+ from .renewal_generation import model_id, theory_id, initial_rule
+-from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START, coevolution_layout, COEVOLUTION_LAYOUTS
++from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START, coevolution_layout, COEVOLUTION_LAYOUTS
+ from .renewal_rule_policy import rule_id, model_originality, sample_races
+ 
+ VERSION = "renewal-coevolution-layout-v1"
+@@ -21,6 +21,8 @@
+     expected = [(role, i) for role in ROLES for i in range(policy.PARENT_COUNTS[role])]
+     if [(m["role"], m["parentSlot"]) for m in models[:6]] != expected:
+         raise ValueError("invalid retained order")
++    if n>TURNOVER_BOUNDARY_START and (any(m['group']!='cultivate' for m in models[6:11]) or models[11]['origin']!='new'):
++        raise ValueError('turnover requires five cultivation models and new explorer')
+     extra = 2
+     for i, m in enumerate(models):
+         if model_id(m["model"]) != m["modelIdentity"]:
+@@ -267,6 +269,14 @@
+     if n in (policy.START, STABILITY_POLICY_START):
+         migration = MigrationDistance(previous_plan,previous,root,cache)
+         parents = policy.select_retained(rows,migration,stable=n>=STABILITY_POLICY_START)
++    elif n==TURNOVER_BOUNDARY_START+1:
++        from .renewal_cultivation import turnover_result
++        migration = MigrationDistance(previous_plan,previous,root,cache)
++        parents = policy.select_retained(rows,migration,stable=True,boundary_round=n-1)
++        _,loser=turnover_result(n-1,parents,rows)
++        retired=deepcopy(retired)
++        retired['A']=[r for r in retired['A'] if r['retiredAt']!=n-1]
++        retired['A'].append({'retiredAt':n-1,'role':loser['role'],'parent':deepcopy(loser)})
+     else:
+         policy.validate_parents(parents)
+         if parents != previous["parents"]:
+--- a/scripts/build_lab_dashboard.py
++++ b/scripts/build_lab_dashboard.py
+@@ -302,9 +302,9 @@
+     return result
+ 
+ 
+-from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START, RULE_ORDER_START
+-
+-def previous_models(boundary,parents,choices,numbers,*,stable=False):
++from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START, RULE_ORDER_START, TURNOVER_BOUNDARY_START
++
++def previous_models(boundary,parents,choices,numbers,*,stable=False,pending=False):
+     """Exact prior-round representatives, in immutable model-slot order.
+ 
+     Promotion/retirement is a model-membership decision, not a changed rule
+@@ -319,7 +319,7 @@
+     for e in sorted(reps.values(),key=lambda e:e["number"]):
+         mid=e["modelId"];group=e["group"]
+         target="maintain" if mid in retained else "cultivate" if mid in cultivated else None
+-        status="promoted" if target and target!=group else "continued" if target else "retired"
++        status="pending" if pending else "demoted" if group=="maintain" and target=="cultivate" else "promoted" if target and target!=group else "continued" if target else "retired"
+         result.append({"modelId":mid,"group":group,"role":e["role"],"theoryNumber":numbers.get(e["id"]),
+                        "researchScore":e["researchScore"],"checkScore":e.get("validationScore"),
+                        "status":status,"nextGroup":target})
+@@ -591,7 +591,14 @@
+             from core.renewal_cultivation import cultivation_sources
+             if coevolution:
+                 from core.renewal_cultivation import coevolution_sources
+-                choices=coevolution_sources(current,p,boundary["ranked"],stable=stable_policy)
++                transition_pending=current==TURNOVER_BOUNDARY_START+1 and active_plan is None
++                if current>TURNOVER_BOUNDARY_START:
++                    from core.renewal_cultivation import turnover_result
++                    choices={} if transition_pending else turnover_result(current-1,p,boundary["ranked"])[0]
++                    renewal["turnoverBoundaryStart"]=TURNOVER_BOUNDARY_START
++                    renewal["selectionTransitionPending"]=transition_pending
++                else:
++                    choices=coevolution_sources(current,p,boundary["ranked"],stable=stable_policy)
+                 renewal["coevolutionStart"]=601
+                 if stable_policy:
+                     renewal["stabilityPolicyStart"]=STABILITY_POLICY_START
+@@ -605,7 +612,7 @@
+             numbers=by_round.get(boundary["round"],{})
+             renewal["cultivationStart"]=CULTIVATION_START
+             renewal["cultivationDuelSlot"]=CULTIVATION_ROLES[(current-(601 if coevolution else CULTIVATION_START))%5]
+-            renewal["previousModels"]=previous_models(boundary,p,choices,numbers,stable=stable_policy)
++            renewal["previousModels"]=previous_models(boundary,p,choices,numbers,stable=stable_policy,pending=renewal.get("selectionTransitionPending",False))
+             renewal["previousModelRound"]=boundary["round"]
+             renewal["previousModelLayout"]="stability" if boundary.get("layoutVersion")==STABILITY_LAYOUT else "coevolution" if boundary.get("layoutVersion") in COEVOLUTION_LAYOUTS else "legacy"
+             renewal["cultivationParents"]=[]
+@@ -639,7 +646,7 @@
+             renewal.update(ruleMode="shared-v2",ruleModeFirstCompleted=rule_first)
+             if not coevolution:renewal["parentRules"]=public_parent_rules(rule_state,rule_metrics)
+             if current>=CULTIVATION_START:
+-                n_cult=len(choices)
++                n_cult=5 if renewal.get("selectionTransitionPending") else len(choices)
+                 parent_plan={**parent_plan,"categorySize":72 if coevolution else 36,"groupSize":12,
+                              "categoryCounts":{"maintain":72 if coevolution else 36,"improve":0 if coevolution else 36,"cultivate":12*n_cult,"explore":12*(6-n_cult)}}
+             if not coevolution and renewal.get("allocationStart") is not None and current>=renewal["allocationStart"]:
+--- a/logic-lab.js
++++ b/logic-lab.js
+@@ -312,6 +312,7 @@
+  const inherited=split&&['score','stability'].some(role=>renewal?.parents?.[role]?.some(p=>p.modelId===e.modelId));
+  const targetGroup=e.nextGroup==='maintain'&&independent?'improve':e.nextGroup;
+  if(e.status==='promoted')return {targetGroup,action:'昇格'};
++ if(e.status==='demoted')return {targetGroup,action:'降格'};
+  if(e.status==='continued'&&e.group==='maintain'&&e.nextGroup==='maintain'&&split&&
+     ['coevolution','stability'].includes(renewal?.previousModelLayout)&&
+     (independent||inherited)&&['score','stability','expansion'].includes(e.role)){
+@@ -381,7 +382,9 @@
+     content=node('div',null,'lab-parent-number');
+     content.append(number,ancestor);
+    }
+-   cells.push({content,c:onDuel?'lab-parent-duel':null},scoreText(e?.researchScore),scoreText(e?.checkScore));
++   const turnover=Number.isInteger(d.renewal?.turnoverBoundaryStart)&&d.renewal?.previousModelRound>=d.renewal.turnoverBoundaryStart;
++   const selected=turnover&&(e?.group==='maintain'||e===cultivation[5]||onDuel);
++   cells.push({content,c:(selected||onDuel)?'lab-parent-duel':null},scoreText(e?.researchScore),scoreText(e?.checkScore));
+   }
+   row(body,cells);
+  }
+@@ -632,6 +635,12 @@
+   $('lab-policy-model-originality').textContent='モデル構造差20%、予想差80%とする。モデル構造差は使用データ30%、評価方法30%、係数20%、学習範囲10%、学習設定10%とする。予想差は同じ共通ルールと研究期間の全レースで比較し、本命50%、対抗25%、相手の集合差25%とする。先に選定したモデルとの最小差を独自率とし、安定評価×独自率で独自の3枠を順に選定する。';
+   $('lab-policy-research-program').textContent='12モデルに固有6・共通6ルールを組み合わせた144理論を検証する。全78ルールを新たに生成する。最大12モデルを並列処理し、学習・検証結果を再利用する。選出・採用判定に用いる研究評価・判定評価の定義は変更しない。';
+  }
++ if(stablePolicy&&Number.isInteger(d.renewal?.turnoverBoundaryStart)){
++  $('lab-policy-parent-selection').textContent='継承・独自6モデルと育成当番1モデルの計7モデルから、安定評価上位3モデルを継承、残りから安定評価×独自率で独自3モデルを逐次選出する。探索は直接昇格しない。各モデルの最高安定評価理論を代表とし、判定評価は用いない。';
++  for(const [id,heading,body] of [['lab-policy-model-generation-stability','モデルの生成','継承3・独自3モデルは構造を維持し、育成5モデルは前回の系統を1～3項目改良する。探索1モデルは完全新規生成する。'],['lab-policy-cultivation-stability','育成モデルの入替','5ラウンド周期の育成当番を支配下選考に加え、選外1モデルと探索1モデルの安定評価を比較する。探索が厳密に上回れば探索を、同点以下なら選外モデルを当番の育成枠に編入する。敗者は引退し、他の4育成枠は継続する。']]){
++    $(id).replaceChildren(node('strong',heading),document.createTextNode(' '+body));
++  }
++ }
+  $('lab-policy-model-generation-stability').hidden=!stablePolicy;
+  $('lab-policy-model-generation-coevolution').hidden=!coevolution||stablePolicy;
+  $('lab-policy-cultivation-stability').hidden=!stablePolicy;
+--- /dev/null
++++ b/scripts/test_renewal_turnover.py
+@@ -0,0 +1,68 @@
++"""R676 transition and future seven-model selection regression."""
++import unittest
++from unittest.mock import patch
++from core import renewal_coevolution as policy
++from core.renewal_cultivation import turnover_candidates,turnover_result,turnover_models
++from core.renewal_layout import CULTIVATION_ROLES
++
++def rows(round_no=676):
++    # R676 may have extra explorers from its pre-transition policy.
++    result=[]
++    for i in range(12):
++        group="maintain" if i<6 else "cultivate" if i<11 else "explore"
++        role=("score" if i==0 else "stability" if i<3 else "expansion") if i<6 else CULTIVATION_ROLES[i-6] if i<11 else "1"
++        result.append({"id":str(i),"number":12*i+1,"modelId":str(i),"group":group,"role":role,
++                       "researchScore":100-i,"stability":100-i,"validationScore":0})
++    return result
++
++def parents(models):
++    return {"score":models[:1],"stability":models[1:3],"expansion":models[3:6]}
++
++class Turnover(unittest.TestCase):
++    def test_rotation_and_no_direct_promotion(self):
++        for n in range(676,686):
++            rs=rows(n);duty=(n-601)%5
++            allowed=turnover_candidates(n,rs)
++            self.assertEqual(allowed,{str(i) for i in range(6)}|{str(6+duty)})
++            rs[11]["stability"]=999 # explorer still cannot reach retained
++            rs[6+duty]["stability"]=200
++            with patch.object(policy,"histories",return_value={r["modelId"]:[r] for r in rs}):
++                actual=policy.select_retained(rs,lambda a,b:1.,stable=True,boundary_round=n)
++            chosen={e["modelId"] for group in actual.values() for e in group}
++            self.assertEqual(len(chosen),6)
++            self.assertIn(str(6+duty),chosen)
++            self.assertNotIn("11",chosen)
++            choices,loser=turnover_result(n,actual,rs)
++            self.assertEqual(choices[CULTIVATION_ROLES[duty]]["modelId"],"11")
++            self.assertIn(loser["modelId"],{str(i) for i in range(6)})
++            for i,slot in enumerate(CULTIVATION_ROLES):
++                if i!=duty:self.assertEqual(choices[slot]["modelId"],str(6+i))
++
++    def test_tie_protects_nonselected_and_demotion(self):
++        rs=rows();duty=0
++        p=parents([rs[0],rs[1],rs[2],rs[3],rs[4],rs[6]])
++        rs[11]["stability"]=rs[5]["stability"]
++        choices,loser=turnover_result(676,p,rs)
++        self.assertEqual(choices["A"]["modelId"],"5")
++        self.assertEqual(loser["modelId"],"11")
++        rs[11]["stability"]+=1
++        choices,loser=turnover_result(676,p,rs)
++        self.assertEqual(choices["A"]["modelId"],"11")
++        self.assertEqual(loser["modelId"],"5")
++
++    def test_migration_extra_slots_and_future_reject(self):
++        rs=rows();rs[6]["group"]="explore";rs[6]["role"]="2"
++        self.assertEqual(len(turnover_models(676,rs)),12)
++        with self.assertRaises(ValueError):turnover_models(677,rs)
++
++    def test_judgment_invariant(self):
++        rs=rows()
++        p=parents(rs[:6])
++        before=turnover_result(676,p,rs)
++        # Compare the identities; the full evidence rows retain judgment metadata.
++        for r in rs:r["validationScore"]=10000-int(r["modelId"])
++        after=turnover_result(676,p,rs)
++        self.assertEqual([r["modelId"] for r in before[0].values()],[r["modelId"] for r in after[0].values()])
++        self.assertEqual(before[1]["modelId"],after[1]["modelId"])
++
++if __name__=="__main__":unittest.main()
