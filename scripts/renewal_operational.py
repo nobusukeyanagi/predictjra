@@ -244,7 +244,9 @@ def complete(session,result,control,state,current):
     if gate.comparison_incumbent(cfg)!=current:raise ValueError("incumbent changed before handoff")
     pp,report=prepare_records(plan,result,incumbent,baseline,proof)
     hist=gate.historical_gate(report["champion"],report,current)
-    status=gate.adoption_status(report["champion"],hist,current,cfg,gate.today())
+    decision_day=gate.today()
+    status=gate.adoption_status(report["champion"],hist,current,cfg,decision_day)
+    print("ADOPTION DECISION",plan["round"],status,"as of",decision_day,flush=True)
     event=None
     if status=="qualified":
         # Build the proposed event and exact projection outside the canonical
@@ -264,7 +266,7 @@ def complete(session,result,control,state,current):
                 event=gate.new_event(deepcopy(cfg),{**report["champion"],"codeDigest":gate.digest(),"runtimeManifest":runtime},
                     current,lab.live_data(),"promote",{"mode":"historical-only","round":plan["round"],
                     "sourceCommit":plan["sourceCommit"],"historical":hist},preflight=preflight)
-    bundle=stage(plan,result,incumbent,baseline,proof,state,cfg,verified_event=event)
+    bundle=stage(plan,result,incumbent,baseline,proof,state,cfg,verified_event=event,decision_day=decision_day)
     if guard()!=state:raise ValueError("state or maintenance changed before persistence")
     persist(STORE,bundle,read_json(ROOT/"scripts/research_maintenance.json"))
     out("complete","true")

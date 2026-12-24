@@ -3,7 +3,8 @@
 The caller must commit the entire verified bundle as one transaction, after
 rechecking the live maintenance boundary, state and incumbent. A qualified
 candidate needs a separately verified adoption event; absence of that event
-must never be treated as a completed round.
+must never be treated as a completed round unless the existing adoption gate
+explicitly defers it because another adoption is scheduled.
 """
 from copy import deepcopy
 from .renewal_layout import fingerprint,ROLES,heat_for_round,parent_slot_count
@@ -21,7 +22,7 @@ def parent_shape(boundary):
     count=parent_slot_count(boundary["parents"])
     return count==1,3*count
 
-def stage(plan,boundary,incumbent,baseline,proof,state,production,*,verified_event=None):
+def stage(plan,boundary,incumbent,baseline,proof,state,production,*,verified_event=None,decision_day=None):
     import promotion_gate as gate
     n=plan["round"]
     if state.get("round")!=n or n<201:raise ValueError("state/round mismatch")
@@ -32,7 +33,8 @@ def stage(plan,boundary,incumbent,baseline,proof,state,production,*,verified_eve
     winner=report["champion"]
     hist=gate.historical_gate(winner,report,current)
     if hist["checks"]!=boundary["adoption"]["checks"]:raise ValueError("adoption mismatch")
-    status=gate.adoption_status(winner,hist,current,production,gate.today())
+    day=decision_day if decision_day is not None else gate.today()
+    status=gate.adoption_status(winner,hist,current,production,day)
     cfg=deepcopy(production)
     effective=None
     if status=="qualified":
@@ -49,7 +51,13 @@ def stage(plan,boundary,incumbent,baseline,proof,state,production,*,verified_eve
         effective=event["effectiveDate"];status="promoted"
     elif verified_event is not None:
         raise ValueError("unexpected adoption event")
-    if status not in ("not_qualified","previously_adopted","adopted","promoted"):
+    # "pending" is a legitimate, non-promoting outcome while a previously
+    # registered event is scheduled. Keep the report and decision, continue
+    # research, and do not modify production. Other unresolved states remain
+    # fail-closed: missing comparison or implementation evidence is not safe.
+    if status=="pending" and not any(e["effectiveDate"]>day for e in production["events"]):
+        raise ValueError("pending adoption without a scheduled event")
+    if status not in ("not_qualified","previously_adopted","adopted","promoted","pending"):
         raise ValueError("unresolved adoption status: "+status)
     # Only an actual verified event may change the incumbent.
     decision={"mode":"historical-only","id":winner["id"],"round":n,"sourceCommit":plan["sourceCommit"],
