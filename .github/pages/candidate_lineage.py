@@ -3,10 +3,10 @@ import json,re,sys
 from pathlib import Path
 from core.renewal_envelope import read_envelope
 from core.renewal_layout import GROUPS,ROLES,heat_for_round,fingerprint,model_count,CULTIVATION_START
-from core.renewal_cultivation import cultivation_sources as fixed_sources,coevolution_sources
+from core.renewal_cultivation import cultivation_sources as fixed_sources,coevolution_sources,turnover_result
 from public_identifiers import theory_label
 from parent_rule_display import cultivation_sources,COEVOLUTION_LAYOUT
-from core.renewal_layout import COEVOLUTION_LAYOUTS,STABILITY_LAYOUT,coevolution_rule_label
+from core.renewal_layout import COEVOLUTION_LAYOUTS,STABILITY_LAYOUT,TURNOVER_BOUNDARY_START,coevolution_rule_label
 from core.renewal_rule_public_v2 import candidate_slots
 from build_lab_dashboard import theory_numbers, category_check_medians
 
@@ -33,7 +33,12 @@ def coevolution_meta(plan,public,previous,previous_public):
     if previous["planIdentity"]!=previous_public["planIdentity"] or plan["generationEvidence"]["previousBoundary"]!=fingerprint(previous):
         raise ValueError("wrong preceding boundary")
     retained={p["id"] for group in plan["parents"].values() for p in group}
-    choices=coevolution_sources(n,plan["parents"],previous["ranked"])
+    turnover=n>TURNOVER_BOUNDARY_START
+    choices=(turnover_result(n-1,plan["parents"],previous["ranked"])[0]
+             if turnover else coevolution_sources(n,plan["parents"],previous["ranked"]))
+    if turnover and ([m["group"] for m in layout["models"]]!=["maintain"]*6+["cultivate"]*5+["explore"]
+                     or [m["role"] for m in layout["models"][6:11]]!=list(choices)):
+        raise ValueError("invalid turnover model allocation")
     cultivated={r["id"] for r in choices.values()}
     labels=theory_numbers(n-1,previous_public)
     slots=candidate_slots(public)
@@ -47,7 +52,10 @@ def coevolution_meta(plan,public,previous,previous_public):
             if origin!="cultivation" or role not in choices or pid!=choices[role]["id"]:
                 raise ValueError("wrong cultivation source")
         elif group=="explore":
-            if not ((origin=="new" and pid is None) or (origin=="retained" and pid in retained) or (origin=="cultivation" and pid in cultivated)):
+            if turnover:
+                if origin!="new" or pid is not None or role!="1":
+                    raise ValueError("turnover exploration must have no parent")
+            elif not ((origin=="new" and pid is None) or (origin=="retained" and pid in retained) or (origin=="cultivation" and pid in cultivated)):
                 raise ValueError("wrong exploration source")
         else:raise ValueError("invalid coevolution group")
         label=labels.get(pid) if pid else None
