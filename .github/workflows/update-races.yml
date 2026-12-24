@@ -103,7 +103,7 @@ jobs:
         shell: bash
         run: |
           EVENT="${{ github.event_name }}"
-          HOUR="$(TZ=Asia/Tokyo date +%H)"
+          HOUR=$((10#$(TZ=Asia/Tokyo date +%H)))
           NOTIFY_MODE=""
           NOTIFY_DATE=""
           if [[ "$EVENT" == "workflow_dispatch" ]]; then
@@ -115,7 +115,7 @@ jobs:
           fi
 
           if [[ -z "$DATE" ]]; then
-            if [[ "$MODE" == "recovery" && "$HOUR" < "19" ]]; then
+            if [[ "$MODE" == "recovery" && "$HOUR" -lt 19 ]]; then
               DATE="$(TZ=Asia/Tokyo date -d yesterday +%F)"
             elif [[ "$MODE" == "prepare" ]]; then
               DATE="$(TZ=Asia/Tokyo date -d tomorrow +%F)"
