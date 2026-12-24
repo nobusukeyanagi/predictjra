@@ -104,6 +104,26 @@ class Contracts(unittest.TestCase):
         broken[models[0]["modelIdentity"]][0]["id"]="invalid"
         with self.assertRaises(ValueError):build_theories(models,broken)
 
+    def test_saturated_expanded_exploration(self):
+        # Force all normal attempts to hit an existing model identity.
+        # The expanded-window fallback must still generate unique models.
+        def expanded(i):
+            cfg={"algorithm":"logistic","source":"raw","window":12000+100*i,"refit":12}
+            return {"id":f"parent-{i}", "spec":{"family":"expanded","config":cfg},
+                    "structure":{"family":"expanded","config":deepcopy(cfg)}}
+        parents={"score":[expanded(0)],"stability":[expanded(1),expanded(2)],
+                 "expansion":[expanded(3),expanded(4),expanded(5)]}
+        seen={model_id(p) for ps in parents.values() for p in ps}
+        with patch("core.renewal_coevolution.choose_exploration",return_value="retained"), \
+             patch("core.renewal_coevolution.mutate_model",side_effect=lambda p,rng:deepcopy(p)):
+            result=generate_models(673,parents,{},seen_models=seen)
+            self.assertEqual(result,generate_models(673,parents,{},seen_models=seen))
+        self.assertEqual(len(result),12)
+        self.assertEqual(len({m["modelIdentity"] for m in result}),12)
+        for m in result[6:]:
+            self.assertNotIn(m["modelIdentity"],seen)
+            self.assertEqual(m["model"]["modelChanges"],["config.window"])
+
     def test_exploration_distribution(self):
         groups=[choose_exploration(i) for i in range(10000)]
         for kind,target in (("new",.6),("retained",.2),("cultivation",.2)):
