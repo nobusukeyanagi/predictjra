@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T00:52:06+09:00",
+  "updatedAt": "2026-12-25T02:27:40+09:00",
   "bet": {
     "type": "3連単2頭軸マルチ",
     "axes": 2,
@@ -10,6 +10,468 @@
     "maxStakePerRace": 3000
   },
   "days": [
+    {
+      "date": "2026-12-26",
+      "races": [
+        {
+          "raceId": "202606050701",
+          "venue": "中山",
+          "raceNo": 1,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202606050702",
+          "venue": "中山",
+          "raceNo": 2,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202606050703",
+          "venue": "中山",
+          "raceNo": 3,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202606050704",
+          "venue": "中山",
+          "raceNo": 4,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202606050705",
+          "venue": "中山",
+          "raceNo": 5,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202606050706",
+          "venue": "中山",
+          "raceNo": 6,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202606050707",
+          "venue": "中山",
+          "raceNo": 7,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202606050708",
+          "venue": "中山",
+          "raceNo": 8,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202606050709",
+          "venue": "中山",
+          "raceNo": 9,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202606050710",
+          "venue": "中山",
+          "raceNo": 10,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202606050711",
+          "venue": "中山",
+          "raceNo": 11,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202606050712",
+          "venue": "中山",
+          "raceNo": 12,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202609050701",
+          "venue": "阪神",
+          "raceNo": 1,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202609050702",
+          "venue": "阪神",
+          "raceNo": 2,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202609050703",
+          "venue": "阪神",
+          "raceNo": 3,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202609050704",
+          "venue": "阪神",
+          "raceNo": 4,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202609050705",
+          "venue": "阪神",
+          "raceNo": 5,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202609050706",
+          "venue": "阪神",
+          "raceNo": 6,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202609050707",
+          "venue": "阪神",
+          "raceNo": 7,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202609050708",
+          "venue": "阪神",
+          "raceNo": 8,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202609050709",
+          "venue": "阪神",
+          "raceNo": 9,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202609050710",
+          "venue": "阪神",
+          "raceNo": 10,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202609050711",
+          "venue": "阪神",
+          "raceNo": 11,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        },
+        {
+          "raceId": "202609050712",
+          "venue": "阪神",
+          "raceNo": 12,
+          "prediction": null,
+          "danger": [],
+          "predictionDisabled": true,
+          "predictionDisabledReason": "情報取得中",
+          "status": "pending",
+          "stake": 0,
+          "winStake": 0,
+          "winReturn": 0,
+          "payout": 0,
+          "winMain": null,
+          "result": null,
+          "dataSources": {
+            "discovery": "jra-calendar+netkeiba"
+          }
+        }
+      ],
+      "scheduleVerified": true
+    },
     {
       "date": "2026-12-20",
       "races": [
