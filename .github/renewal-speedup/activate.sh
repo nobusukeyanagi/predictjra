@@ -3,6 +3,7 @@
 # own exact boundary, proof and non-force-push guards. No pending stage is a no-op.
 set -euo pipefail
 for stage in \
+  .github/renewal-speedup/scheduled-adoption-next/activate.sh \
   .github/renewal-rule-order-next/activate.sh \
   .github/renewal-speedup/phase345-next/activate.sh \
   .github/renewal-speedup/notification-next/activate.sh; do

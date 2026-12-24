@@ -1,0 +1,127 @@
+diff --git a/scripts/core/renewal_handoff.py b/scripts/core/renewal_handoff.py
+index 79775b7..92ceb03 100644
+--- a/scripts/core/renewal_handoff.py
++++ b/scripts/core/renewal_handoff.py
+@@ -4,7 +4,7 @@ The caller must commit the entire verified bundle as one transaction, after
+ rechecking the live maintenance boundary, state and incumbent. A qualified
+ candidate needs a separately verified adoption event; absence of that event
+ must never be treated as a completed round unless the existing adoption gate
+-explicitly defers it because another adoption is scheduled.
++identifies the same already registered, future-effective theory.
+ """
+ from copy import deepcopy
+ from .renewal_layout import fingerprint,ROLES,heat_for_round,parent_slot_count
+@@ -47,6 +47,8 @@ def stage(plan,boundary,incumbent,baseline,proof,state,production,*,verified_eve
+             raise ValueError("invalid verified event")
+         if any(e.get("eventId")==event["eventId"] or e["id"]==event["id"] for e in cfg["events"]):
+             raise ValueError("duplicate adoption")
++        if event["effectiveDate"]<=day or any(e["effectiveDate"]>event["effectiveDate"] for e in cfg["events"]):
++            raise ValueError("invalid adoption effective date")
+         cfg["events"].append(event)
+         effective=event["effectiveDate"];status="promoted"
+     elif verified_event is not None:
+@@ -55,7 +57,7 @@ def stage(plan,boundary,incumbent,baseline,proof,state,production,*,verified_eve
+     # registered event is scheduled. Keep the report and decision, continue
+     # research, and do not modify production. Other unresolved states remain
+     # fail-closed: missing comparison or implementation evidence is not safe.
+-    if status=="pending" and not any(e["effectiveDate"]>day for e in production["events"]):
++    if status=="pending" and not (winner["id"]==current["id"] and any(e["id"]==winner["id"] and e["effectiveDate"]>day for e in production["events"])):
+         raise ValueError("pending adoption without a scheduled event")
+     if status not in ("not_qualified","previously_adopted","adopted","promoted","pending"):
+         raise ValueError("unresolved adoption status: "+status)
+diff --git a/scripts/promotion_gate.py b/scripts/promotion_gate.py
+index 2789e88..5df66f1 100644
+--- a/scripts/promotion_gate.py
++++ b/scripts/promotion_gate.py
+@@ -249,9 +249,14 @@ def new_event(cfg,chosen,previous,days,event,reason,*,preflight=None):
+         raise ValueError("Only new theory adoption is supported")
+     existing=next((e for e in cfg["events"] if e["event"]=="promote" and e["id"]==chosen["id"]),None)
+     if existing:return existing
++    if previous["id"]!=comparison_incumbent(cfg)["id"]:
++        raise ValueError("Stale adoption incumbent")
++    # Keep the schedule monotonic. A later adoption on the same date wins
++    # via active_for(), without changing an already published race.
++    activation=max(effective_date(days),*(e["effectiveDate"] for e in cfg["events"])) if cfg["events"] else effective_date(days)
+     e={"id":chosen["id"],"spec":deepcopy(chosen.get("spec")),"codeDigest":chosen.get("codeDigest"),
+        "eventId":lab().sha([event,chosen["id"],now()])[:16],
+-       "effectiveDate":effective_date(days),"createdAt":now(),"event":event,"reason":deepcopy(reason),
++       "effectiveDate":activation,"createdAt":now(),"event":event,"reason":deepcopy(reason),
+        "previous":{"id":previous["id"],"spec":deepcopy(previous.get("spec")),"codeDigest":previous.get("codeDigest")}}
+     if chosen.get("runtimeManifest"):e["runtimeManifest"]=deepcopy(chosen["runtimeManifest"])
+     if previous.get("runtimeManifest"):e["previous"]["runtimeManifest"]=deepcopy(previous["runtimeManifest"])
+@@ -271,7 +276,8 @@ def adoption_status(champion,hist,current,cfg,day):
+     if any(v is False for v in checks.values()):return "not_qualified"
+     if any(v is None for v in checks.values()):return "comparison_pending"
+     if not hist["passed"]:return "not_qualified"
+-    if scheduled:return "pending"
++    # A future activation never blocks a *different* qualifying candidate.
++    # The comparator remains the most recently registered theory.
+     if champion["spec"].get("family") in ("expanded","renewal"):
+         evidence=champion.get("predictionFingerprints",{})
+         years=champion.get("yearly",{})
+diff --git a/scripts/test_renewal_scheduled_adoption.py b/scripts/test_renewal_scheduled_adoption.py
+index a5e8ecf..3a964e0 100644
+--- a/scripts/test_renewal_scheduled_adoption.py
++++ b/scripts/test_renewal_scheduled_adoption.py
+@@ -40,7 +40,7 @@ def rejects(msg,**kwargs):
+     else:raise AssertionError("expected rejection: "+msg)
+ 
+ passed={"passed":True,"checks":checks}
+-bundle=build(passed)
++bundle=build(passed,candidate={**winner,"id":"incumbent"})
+ assert bundle["decision"]["status"]=="pending"
+ assert bundle["decision"]["historical"]==passed
+ assert bundle["decision"]["effectiveDate"] is None
+@@ -66,9 +66,37 @@ with TemporaryDirectory() as tmp:
+ # The already scheduled theory may also recur without another promotion.
+ assert build(passed,candidate={**winner,"id":"incumbent"})["decision"]["status"]=="pending"
+ assert build({"passed":False,"checks":{**checks,"checkImprovement":False}})["decision"]["status"]=="not_qualified"
+-rejects("unexpected adoption event",hist=passed,verified_event=event)
++rejects("unexpected adoption event",hist=passed,candidate={**winner,"id":"incumbent"},verified_event=event)
++rejects("requires verified adoption preflight",hist=passed)
++proposed={"event":"promote","id":winner["id"],"spec":winner["spec"],"eventId":"test-new",
++          "effectiveDate":"2026-12-25","codeDigest":"verified","runtimeManifest":{"verified":True},
++          "previous":{"id":current["id"]},"reason":{"round":684,"sourceCommit":"source","historical":passed}}
++result=build(passed,verified_event=proposed)
++assert result["decision"]["status"]=="promoted"
++assert result["production"]["events"]==[event,proposed]
++assert result["nextState"]["round"]==685 and production==original
++assert gate.active_for(DAY,result["production"])["id"]==gate.LEGACY["id"]
++assert gate.active_for("2026-12-25",result["production"])["id"]==winner["id"]
++assert gate.comparison_incumbent(result["production"])["id"]==winner["id"]
++rejects("invalid adoption effective date",hist=passed,verified_event={**proposed,"effectiveDate":DAY})
+ rejects("requires verified adoption preflight",hist=passed,day="2026-12-25")
+ rejects("pending adoption without a scheduled event",hist=passed,day="2026-12-25",forced_status="pending")
+ rejects("unresolved adoption status: comparison_pending",hist={"passed":False,"checks":{**checks,"checkImprovement":None}})
+-rejects("unresolved adoption status: implementation_pending",hist=passed,day="2026-12-25",candidate={**winner,"spec":{"family":"renewal"}})
++rejects("unresolved adoption status: implementation_pending",hist=passed,candidate={**winner,"spec":{"family":"renewal"}})
+ print("PASS scheduled adoption preserves decision, production and research continuity; unresolved evidence fails closed")
++
++# new_event cannot backdate or displace a later scheduled date. All writes stay isolated.
++with TemporaryDirectory() as tmp:
++    path=Path(tmp)/"production.json"
++    cfg=deepcopy(production)
++    with patch.object(gate,"CONFIG",path),patch.object(gate,"today",return_value=DAY),patch.object(gate,"write",side_effect=write_json),patch.object(gate,"lab") as lab:
++        lab.return_value.sha.return_value="0123456789abcdef"
++        e=gate.new_event(cfg,winner,current,[{"date":"2026-12-24","races":[{}]}],"promote",{"round":684})
++        assert e["effectiveDate"]=="2026-12-25"
++        later={"id":"later","spec":{"family":"index"}}
++        assert gate.new_event(cfg,later,e,[{"date":"2026-12-28","races":[{}]}],"promote",{"round":685})["effectiveDate"]=="2026-12-29"
++        final={"id":"final","spec":{"family":"index"}}
++        assert gate.new_event(cfg,final,cfg["events"][-1],[],"promote",{"round":686})["effectiveDate"]=="2026-12-29"
++        assert gate.active_for("2026-12-25",cfg)["id"]==winner["id"]
++        assert gate.active_for("2026-12-29",cfg)["id"]==final["id"]
++print("PASS consecutive future adoptions, same-day precedence and published race protection")
+diff --git a/scripts/test_theory_promotion.py b/scripts/test_theory_promotion.py
+index 15f59ca..0037f76 100644
+--- a/scripts/test_theory_promotion.py
++++ b/scripts/test_theory_promotion.py
+@@ -38,7 +38,7 @@ assert comparison_incumbent(empty)["id"]=="unified-d3-main-v1"
+ assert adoption_status(candidate,{"passed":False,"checks":{"researchImprovement":True,"checkImprovement":False}},pending_current,pending_cfg,"2026-12-10")=="not_qualified"
+ assert adoption_status(candidate,{"passed":False,"checks":{"researchImprovement":None,"checkImprovement":False}},pending_current,pending_cfg,"2026-12-10")=="not_qualified"
+ assert adoption_status(candidate,{"passed":False,"checks":{"researchImprovement":None,"checkImprovement":True}},pending_current,pending_cfg,"2026-12-10")=="comparison_pending"
+-assert adoption_status(candidate,{"passed":True,"checks":{"researchImprovement":True,"checkImprovement":True}},pending_current,pending_cfg,"2026-12-10")=="pending"
++assert adoption_status(candidate,{"passed":True,"checks":{"researchImprovement":True,"checkImprovement":True}},pending_current,pending_cfg,"2026-12-10")=="qualified"
+ assert adoption_status(pending_current,{"passed":False},pending_current,pending_cfg,"2026-12-10")=="pending"
+ print("PASS historical-only promotion, implementation guard and readoption protection")
+ 
