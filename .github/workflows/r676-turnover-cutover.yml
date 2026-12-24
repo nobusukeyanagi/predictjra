@@ -59,6 +59,7 @@ jobs:
           python scripts/test_renewal_turnover.py
           python scripts/test_renewal_coevolution.py
           python scripts/test_renewal_stability_policy.py
+          python scripts/test_renewal_coevolution_plan.py
           node --check logic-lab.js
           python "$RUNNER_TEMP/turnover-r676/verify.py"
       - name: Atomically install verified R677 policy and release the hold
@@ -80,7 +81,7 @@ jobs:
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add scripts/core/renewal_layout.py scripts/core/renewal_cultivation.py scripts/core/renewal_coevolution.py scripts/core/renewal_coevolution_boundary.py scripts/core/renewal_coevolution_plan.py scripts/build_lab_dashboard.py scripts/test_renewal_turnover.py scripts/research_maintenance.json logic-lab.js
+          git add scripts/core/renewal_layout.py scripts/core/renewal_cultivation.py scripts/core/renewal_coevolution.py scripts/core/renewal_coevolution_boundary.py scripts/core/renewal_coevolution_plan.py scripts/build_lab_dashboard.py scripts/test_renewal_turnover.py scripts/test_renewal_stability_policy.py scripts/test_renewal_coevolution_plan.py scripts/research_maintenance.json logic-lab.js
           git diff --cached --check
           git commit -m "Research: apply R676 selection transition and fully new exploration from R677"
           git fetch --no-tags origin main
