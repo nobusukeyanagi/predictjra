@@ -171,16 +171,30 @@ function selectEvaluation(d,metric){
  renderCategoryDistribution(d,categoryGroups(d,metric),metric);
  renderYearlyComparison(d);
 }
+// All three red lines refer to the incumbent evaluated by this round's gate,
+// even after the selected theory becomes the newly adopted production theory.
+function distributionReferenceScore(d,metric){
+ const comparison=d.comparison||{},champion=comparison.champion,prior=comparison.adopted;
+ const gate=champion?.id!=null&&d.shadow?.id===champion.id?d.shadow?.historical:null;
+ const key={research:'incumbentResearchScore',validation:'incumbentCheckScore',overall:'incumbentScore'}[metric];
+ const reference=gate?.[key];
+ if(Number.isFinite(reference))return reference;
+ if(metric!=='research')return null;
+ // Legacy/pending rounds may have no gate score. Never substitute the newly
+ // promoted candidate for its predecessor if the incumbent score is missing.
+ const same=champion&&prior&&((champion.id!=null&&champion.id===prior.id)||
+   (champion.theoryNumber!=null&&champion.theoryNumber===prior.theoryNumber));
+ if(same||selectionStatus(d)==='採用')return null;
+ const years=(comparison.researchYears?.length?comparison.researchYears:Object.keys(comparison.baseline||{}).filter(y=>isResearchYear(y,d))).map(String);
+ return periodScore(years,prior?.yearly);
+}
 function renderCategoryDistribution(d,groups=categoryGroups(d,distributionMetric),metric=distributionMetric){
- const adoption=metric!=='research',{label}=EVALUATIONS[metric];
+ const {label}=EVALUATIONS[metric];
  const host=$('lab-category-distribution');if(!host)return;host.replaceChildren();
  const values=groups.flatMap(g=>g.plotted.map(c=>c.score));
  if(!values.length){host.append(node('p',label+'の集計待ち','lab-note'));return;}
- const comparison=d.comparison||{},years=(comparison.researchYears?.length?comparison.researchYears:Object.keys(comparison.baseline||{}).filter(y=>isResearchYear(y,d))).map(String);
- // The validation reference is the exact incumbent score used by this round's gate,
- // never the new champion's score after promotion or a different snapshot.
- const gate=d.shadow?.id===comparison.champion?.id?d.shadow?.historical:null;
- const adopted=adoption?(metric==='overall'?gate?.incumbentScore:gate?.incumbentCheckScore):periodScore(years,comparison.adopted?.yearly);
+ const comparison=d.comparison||{};
+ const adopted=distributionReferenceScore(d,metric);
  const selectedId=comparison.champion?.id;
  if(Number.isFinite(adopted))values.push(adopted);
  // Fit every score and the adopted reference within exact ten-point ticks.
