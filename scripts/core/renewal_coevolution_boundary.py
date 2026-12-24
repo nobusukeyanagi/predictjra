@@ -12,7 +12,7 @@ from statistics import fmean
 from . import renewal_coevolution as policy
 from .renewal_coevolution_plan import VERSION as LAYOUT_VERSION, validate_payload
 from .renewal_generation import model_id
-from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START
+from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START
 from .renewal_boundary import evaluate_record, validate_record
 from .renewal_rule_boundary_v2 import VERSION, validate_inputs
 from .renewal_rule_policy import model_originality, fraction
@@ -39,6 +39,11 @@ def retired_models(plan, entries, parents):
     retained=policy.validate_parents(parents)
     lookup={e["id"]:e for e in entries}
     retired=deepcopy(plan["retired"])
+    if plan["round"]>TURNOVER_BOUNDARY_START:
+        from .renewal_cultivation import turnover_result
+        _,loser=turnover_result(plan["round"],parents,entries)
+        retired["A"].append({"retiredAt":plan["round"],"role":loser["role"],"parent":deepcopy(loser)})
+        return retired
     for role in ROLES:
         for p in plan["parents"][role]:
             mid=model_id(p)
@@ -85,7 +90,7 @@ def finalize(plan, workers, control):
         pairs[a+":"+b]={"structure":st,"classes":parts,"rules":distances,"prediction":pred,"distance":value}
         return value
     stable=plan["round"]>=STABILITY_POLICY_START
-    parents=policy.select_retained(entries,lambda a,b:pair(*sorted((a["modelId"],b["modelId"]))),stable=stable)
+    parents=policy.select_retained(entries,lambda a,b:pair(*sorted((a["modelId"],b["modelId"]))),stable=stable,boundary_round=plan['round'] if plan['round']>TURNOVER_BOUNDARY_START else None)
     winner=entries[0]
     ref=evaluate_record(incumbent,years)
     checks={"researchImprovement":winner["researchScore"]>ref["researchScore"],
@@ -140,7 +145,7 @@ def validate_selection(plan,result):
         if (st,parts,pred,value)!=(evidence["structure"],evidence["classes"],evidence["prediction"],evidence["distance"]):
             raise ValueError("inconsistent selection pair evidence")
         return value
-    parents=policy.select_retained(entries,distance,stable=plan["round"]>=STABILITY_POLICY_START)
+    parents=policy.select_retained(entries,distance,stable=plan["round"]>=STABILITY_POLICY_START,boundary_round=plan["round"] if plan["round"]>TURNOVER_BOUNDARY_START else None)
     if parents!=result["parents"] or used!=set(result["pairEvidence"]):
         raise ValueError("invalid selected parents or pair evidence")
     if retired_models(plan,entries,parents)!=result["retired"]:

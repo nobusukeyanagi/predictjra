@@ -96,7 +96,11 @@ class NoveltyContract(unittest.TestCase):
                 axes=[2,1]
             return [{"axes":axes,"opponents":[3,4]}]
         oracle=Novelty([{"modelIdentity":fixture()[0][0]["modelId"],"model":m}],"src","raw",None,None)
-        with patch("core.renewal_worker.evaluate_model",evaluate),patch("core.renewal_worker.predict_rules",predict):
+        # Sample prediction now reuses prepared contexts; mock both paths.
+        with (patch("core.renewal_worker.evaluate_model",evaluate),
+              patch("core.renewal_worker.predict_rules",predict),
+              patch("core.renewal_worker.prepare_prediction",lambda *args:args),
+              patch("core.renewal_worker.predict_prepared",lambda context,rules:predict(context[0],rules,*context[1:]))):
             self.assertTrue(oracle(m,rule(1),[rule(0)]))
             self.assertFalse(oracle(m,rule(2),[rule(0)]))
         self.assertEqual(oracle.evidence()["accepted"],1)

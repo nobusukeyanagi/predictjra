@@ -9,7 +9,7 @@ import math
 
 from . import renewal_coevolution as policy
 from .renewal_generation import model_id, theory_id, initial_rule
-from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START, coevolution_layout, COEVOLUTION_LAYOUTS
+from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START, coevolution_layout, COEVOLUTION_LAYOUTS
 from .renewal_rule_policy import rule_id, model_originality, sample_races
 
 VERSION = "renewal-coevolution-layout-v1"
@@ -21,6 +21,8 @@ def build_layout(n, models, banks):
     expected = [(role, i) for role in ROLES for i in range(policy.PARENT_COUNTS[role])]
     if [(m["role"], m["parentSlot"]) for m in models[:6]] != expected:
         raise ValueError("invalid retained order")
+    if n>TURNOVER_BOUNDARY_START and (any(m['group']!='cultivate' for m in models[6:11]) or models[11]['origin']!='new'):
+        raise ValueError('turnover requires five cultivation models and new explorer')
     extra = 2
     for i, m in enumerate(models):
         if model_id(m["model"]) != m["modelIdentity"]:
@@ -267,6 +269,14 @@ def make_payload(n, parents, *, previous, previous_plan, rule_state, source_comm
     if n in (policy.START, STABILITY_POLICY_START):
         migration = MigrationDistance(previous_plan,previous,root,cache)
         parents = policy.select_retained(rows,migration,stable=n>=STABILITY_POLICY_START)
+    elif n==TURNOVER_BOUNDARY_START+1:
+        from .renewal_cultivation import turnover_result
+        migration = MigrationDistance(previous_plan,previous,root,cache)
+        parents = policy.select_retained(rows,migration,stable=True,boundary_round=n-1)
+        _,loser=turnover_result(n-1,parents,rows)
+        retired=deepcopy(retired)
+        retired['A']=[r for r in retired['A'] if r['retiredAt']!=n-1]
+        retired['A'].append({'retiredAt':n-1,'role':loser['role'],'parent':deepcopy(loser)})
     else:
         policy.validate_parents(parents)
         if parents != previous["parents"]:

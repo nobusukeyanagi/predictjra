@@ -312,6 +312,7 @@ function parentModelTransition(e,renewal){
  const inherited=split&&['score','stability'].some(role=>renewal?.parents?.[role]?.some(p=>p.modelId===e.modelId));
  const targetGroup=e.nextGroup==='maintain'&&independent?'improve':e.nextGroup;
  if(e.status==='promoted')return {targetGroup,action:'昇格'};
+ if(e.status==='demoted')return {targetGroup,action:'降格'};
  if(e.status==='continued'&&e.group==='maintain'&&e.nextGroup==='maintain'&&split&&
     ['coevolution','stability'].includes(renewal?.previousModelLayout)&&
     (independent||inherited)&&['score','stability','expansion'].includes(e.role)){
@@ -381,7 +382,9 @@ function renderParentPools(d){
     content=node('div',null,'lab-parent-number');
     content.append(number,ancestor);
    }
-   cells.push({content,c:onDuel?'lab-parent-duel':null},scoreText(e?.researchScore),scoreText(e?.checkScore));
+   const turnover=Number.isInteger(d.renewal?.turnoverBoundaryStart)&&d.renewal?.previousModelRound>=d.renewal.turnoverBoundaryStart;
+   const selected=turnover&&(e?.group==='maintain'||e===cultivation[5]||onDuel);
+   cells.push({content,c:(selected||onDuel)?'lab-parent-duel':null},scoreText(e?.researchScore),scoreText(e?.checkScore));
   }
   row(body,cells);
  }
@@ -631,6 +634,12 @@ function renderPolicy(d){
   $('lab-policy-parent-selection').textContent='前回の全12モデル（探索を含む）を、各モデルの最高安定評価理論で代表する。安定評価上位3モデルを継承、残りから安定評価×独自率で3モデルを逐次選出して独自とする。同点は研究評価、理論IDの順で決定する。判定評価は選定に用いず、継承・独自から外れたモデルは引退する。';
   $('lab-policy-model-originality').textContent='モデル構造差20%、予想差80%とする。モデル構造差は使用データ30%、評価方法30%、係数20%、学習範囲10%、学習設定10%とする。予想差は同じ共通ルールと研究期間の全レースで比較し、本命50%、対抗25%、相手の集合差25%とする。先に選定したモデルとの最小差を独自率とし、安定評価×独自率で独自の3枠を順に選定する。';
   $('lab-policy-research-program').textContent='12モデルに固有6・共通6ルールを組み合わせた144理論を検証する。全78ルールを新たに生成する。最大12モデルを並列処理し、学習・検証結果を再利用する。選出・採用判定に用いる研究評価・判定評価の定義は変更しない。';
+ }
+ if(stablePolicy&&Number.isInteger(d.renewal?.turnoverBoundaryStart)){
+  $('lab-policy-parent-selection').textContent='継承・独自6モデルと育成当番1モデルの計7モデルから、安定評価上位3モデルを継承、残りから安定評価×独自率で独自3モデルを逐次選出する。探索は直接昇格しない。各モデルの最高安定評価理論を代表とし、判定評価は用いない。';
+  for(const [id,heading,body] of [['lab-policy-model-generation-stability','モデルの生成','継承3・独自3モデルは構造を維持し、育成5モデルは前回の系統を1～3項目改良する。探索1モデルは完全新規生成する。'],['lab-policy-cultivation-stability','育成モデルの入替','5ラウンド周期の育成当番を支配下選考に加え、選外1モデルと探索1モデルの安定評価を比較する。探索が厳密に上回れば探索を、同点以下なら選外モデルを当番の育成枠に編入する。敗者は引退し、他の4育成枠は継続する。']]){
+    $(id).replaceChildren(node('strong',heading),document.createTextNode(' '+body));
+  }
  }
  $('lab-policy-model-generation-stability').hidden=!stablePolicy;
  $('lab-policy-model-generation-coevolution').hidden=!coevolution||stablePolicy;

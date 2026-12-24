@@ -302,9 +302,9 @@ def round_timing(state, number, current_plan, current_round, history_durations=N
     return result
 
 
-from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START, RULE_ORDER_START
+from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START, RULE_ORDER_START, TURNOVER_BOUNDARY_START
 
-def previous_models(boundary,parents,choices,numbers,*,stable=False):
+def previous_models(boundary,parents,choices,numbers,*,stable=False,pending=False):
     """Exact prior-round representatives, in immutable model-slot order.
 
     Promotion/retirement is a model-membership decision, not a changed rule
@@ -319,7 +319,7 @@ def previous_models(boundary,parents,choices,numbers,*,stable=False):
     for e in sorted(reps.values(),key=lambda e:e["number"]):
         mid=e["modelId"];group=e["group"]
         target="maintain" if mid in retained else "cultivate" if mid in cultivated else None
-        status="promoted" if target and target!=group else "continued" if target else "retired"
+        status="pending" if pending else "demoted" if group=="maintain" and target=="cultivate" else "promoted" if target and target!=group else "continued" if target else "retired"
         result.append({"modelId":mid,"group":group,"role":e["role"],"theoryNumber":numbers.get(e["id"]),
                        "researchScore":e["researchScore"],"checkScore":e.get("validationScore"),
                        "status":status,"nextGroup":target})
@@ -591,7 +591,14 @@ def build():
             from core.renewal_cultivation import cultivation_sources
             if coevolution:
                 from core.renewal_cultivation import coevolution_sources
-                choices=coevolution_sources(current,p,boundary["ranked"],stable=stable_policy)
+                transition_pending=current==TURNOVER_BOUNDARY_START+1 and active_plan is None
+                if current>TURNOVER_BOUNDARY_START:
+                    from core.renewal_cultivation import turnover_result
+                    choices={} if transition_pending else turnover_result(current-1,p,boundary["ranked"])[0]
+                    renewal["turnoverBoundaryStart"]=TURNOVER_BOUNDARY_START
+                    renewal["selectionTransitionPending"]=transition_pending
+                else:
+                    choices=coevolution_sources(current,p,boundary["ranked"],stable=stable_policy)
                 renewal["coevolutionStart"]=601
                 if stable_policy:
                     renewal["stabilityPolicyStart"]=STABILITY_POLICY_START
@@ -605,7 +612,7 @@ def build():
             numbers=by_round.get(boundary["round"],{})
             renewal["cultivationStart"]=CULTIVATION_START
             renewal["cultivationDuelSlot"]=CULTIVATION_ROLES[(current-(601 if coevolution else CULTIVATION_START))%5]
-            renewal["previousModels"]=previous_models(boundary,p,choices,numbers,stable=stable_policy)
+            renewal["previousModels"]=previous_models(boundary,p,choices,numbers,stable=stable_policy,pending=renewal.get("selectionTransitionPending",False))
             renewal["previousModelRound"]=boundary["round"]
             renewal["previousModelLayout"]="stability" if boundary.get("layoutVersion")==STABILITY_LAYOUT else "coevolution" if boundary.get("layoutVersion") in COEVOLUTION_LAYOUTS else "legacy"
             renewal["cultivationParents"]=[]
@@ -639,7 +646,7 @@ def build():
             renewal.update(ruleMode="shared-v2",ruleModeFirstCompleted=rule_first)
             if not coevolution:renewal["parentRules"]=public_parent_rules(rule_state,rule_metrics)
             if current>=CULTIVATION_START:
-                n_cult=len(choices)
+                n_cult=5 if renewal.get("selectionTransitionPending") else len(choices)
                 parent_plan={**parent_plan,"categorySize":72 if coevolution else 36,"groupSize":12,
                              "categoryCounts":{"maintain":72 if coevolution else 36,"improve":0 if coevolution else 36,"cultivate":12*n_cult,"explore":12*(6-n_cult)}}
             if not coevolution and renewal.get("allocationStart") is not None and current>=renewal["allocationStart"]:

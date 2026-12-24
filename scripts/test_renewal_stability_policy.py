@@ -166,7 +166,11 @@ class StabilityPolicy(unittest.TestCase):
                 axes=[2,1]
             return [{"axes":axes,"opponents":[3,4]}]
         oracle=Novelty([{"modelIdentity":model_id(m),"model":m} for m in models],"src","raw",None,None,strict_common=True)
-        with patch("core.renewal_worker.evaluate_model",evaluate),patch("core.renewal_worker.predict_rules",predict):
+        # Sample prediction now reuses prepared contexts; mock both paths.
+        with (patch("core.renewal_worker.evaluate_model",evaluate),
+              patch("core.renewal_worker.predict_rules",predict),
+              patch("core.renewal_worker.prepare_prediction",lambda *args:args),
+              patch("core.renewal_worker.predict_prepared",lambda context,rules:predict(context[0],rules,*context[1:]))):
             self.assertTrue(oracle(None,rule(0),[]))
             self.assertFalse(oracle(None,rule(1),[rule(0)]))
         self.assertEqual(oracle.accepted,1)

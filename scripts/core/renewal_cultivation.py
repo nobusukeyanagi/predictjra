@@ -84,3 +84,52 @@ def coevolution_sources(round_no, parents, rows, *, stable=None):
         slot=CULTIVATION_ROLES[(round_no-601-1)%5]
         if explorers[0][metric]>result[slot][metric]:result[slot]=explorers[0]
     return {r:result[r] for r in CULTIVATION_ROLES if r in result}
+
+
+def turnover_models(boundary_round, rows):
+    """Physical slots; R676 may contain extra explorers in vacant A-E slots."""
+    from .renewal_layout import TURNOVER_BOUNDARY_START
+    if boundary_round < TURNOVER_BOUNDARY_START:
+        raise ValueError("turnover is not active")
+    by_slot={}
+    for row in sorted(rows,key=lambda r:(-r["stability"],-r["researchScore"],r["id"])):
+        slot=(row["number"]-1)//12
+        if not 0<=slot<12:raise ValueError("invalid turnover model slot")
+        previous=by_slot.setdefault(slot,row)
+        if previous["modelId"]!=row["modelId"]:raise ValueError("inconsistent turnover model slot")
+    if set(by_slot)!=set(range(12)) or len({r["modelId"] for r in by_slot.values()})!=12:
+        raise ValueError("incomplete turnover models")
+    models=[by_slot[i] for i in range(12)]
+    if any(r["group"]!="maintain" for r in models[:6]) or models[11]["group"]!="explore":
+        raise ValueError("invalid turnover group order")
+    for i,r in enumerate(models[6:11]):
+        if r["group"]!="cultivate" or r["role"]!=CULTIVATION_ROLES[i]:
+            if not (boundary_round==TURNOVER_BOUNDARY_START and r["group"]=="explore"):
+                raise ValueError("invalid cultivation rotation")
+    return models
+
+
+def turnover_candidates(boundary_round, rows):
+    models=turnover_models(boundary_round,rows)
+    duty=(boundary_round-601)%5
+    return {r["modelId"] for r in models[:6]+[models[6+duty]]}
+
+
+def turnover_result(boundary_round, parents, rows):
+    """Six retained, four protected cultivation sources, one duel winner.
+    Stability-only duel; a tie keeps the first-stage nonselected model.
+    """
+    models=turnover_models(boundary_round,rows)
+    duty=(boundary_round-601)%5
+    allowed=turnover_candidates(boundary_round,rows)
+    occupied={r["modelId"] for group in parents.values() for r in group}
+    if len(occupied)!=6 or not occupied<=allowed:
+        raise ValueError("invalid turnover parent selection")
+    challenger=models[11]
+    leftover=next(r for r in models if r["modelId"] in allowed-occupied)
+    winner,loser=(challenger,leftover) if challenger["stability"]>leftover["stability"] else (leftover,challenger)
+    choices={slot:(winner if i==duty else models[6+i]) for i,slot in enumerate(CULTIVATION_ROLES)}
+    chosen={r["modelId"] for r in choices.values()}
+    if len(chosen)!=5 or occupied&chosen or len(occupied|chosen)!=11 or loser["modelId"] in occupied|chosen:
+        raise ValueError("invalid turnover allocation")
+    return choices,loser

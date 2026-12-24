@@ -11,7 +11,7 @@ from statistics import fmean
 
 from .renewal_generation import (ATTEMPTS, FAMILIES, changed_paths, explore_model,
                                  model_id, mutate_model, structure, theory_id)
-from .renewal_layout import CULTIVATION_ROLES, ROLES, STABILITY_POLICY_START, RULE_ORDER_START
+from .renewal_layout import CULTIVATION_ROLES, ROLES, STABILITY_POLICY_START, RULE_ORDER_START, TURNOVER_BOUNDARY_START
 from .renewal_rule_policy import canonical_rule, explore, mutate, rule_id
 
 START = 601
@@ -77,9 +77,14 @@ def histories(rows):
     return result
 
 
-def select_retained(rows, diversity, *, stable=False):
+def select_retained(rows, diversity, *, stable=False, boundary_round=None):
     """Q1–Q3: 1 high, 2 stable, 3 sequential research × originality."""
     remaining = [(stability_rank(rs) if stable else rs)[0] for rs in histories(rows).values()]
+    if boundary_round is not None and boundary_round>=TURNOVER_BOUNDARY_START:
+        from .renewal_cultivation import turnover_candidates
+        allowed=turnover_candidates(boundary_round,rows)
+        remaining=[r for r in remaining if r['modelId'] in allowed]
+        if len(remaining)!=7:raise ValueError('invalid seven-model selection')
     selected = []
     parents = {role: [] for role in ROLES}
     def quality(row, role):
@@ -124,6 +129,9 @@ def next_cultivation(round_no, parents, rows):
     validate_parents(parents)
     histories(rows)
     from .renewal_cultivation import coevolution_sources
+    if round_no>TURNOVER_BOUNDARY_START:
+        from .renewal_cultivation import turnover_result
+        return turnover_result(round_no-1,parents,rows)[0]
     return coevolution_sources(round_no,parents,rows)
 
 
@@ -169,6 +177,8 @@ def generate_models(round_no, parents, cultivation, *, seen_models=()):
     if round_no < START or not set(cultivation) <= set(CULTIVATION_ROLES):
         raise ValueError("invalid coevolution generation")
     occupied = validate_parents(parents)
+    if round_no>TURNOVER_BOUNDARY_START and set(cultivation)!=set(CULTIVATION_ROLES):
+        raise ValueError('five cultivation slots required')
     sources = list(cultivation.values())
     mids = [model_id(p) for p in sources]
     if occupied.intersection(mids) or len(set(mids)) != len(mids):
@@ -234,7 +244,7 @@ def generate_models(round_no, parents, cultivation, *, seen_models=()):
         for i, parent in enumerate(parents[role]):
             record("maintain", role, parent, parent, "retained", i)
     def explore_slot(role, seed):
-        origin = choose_exploration(seed)
+        origin = 'new' if round_no>TURNOVER_BOUNDARY_START else choose_exploration(seed)
         pool = retained if origin == "retained" else sources if origin == "cultivation" else []
         # If all cultivation lineages were promoted, there is no legitimate
         # cultivation parent. Record the exceptional fallback explicitly.
