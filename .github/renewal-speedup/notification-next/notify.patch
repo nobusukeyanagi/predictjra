@@ -1,0 +1,42 @@
+--- a/.github/workflows/renewal-operational.yml
++++ b/.github/workflows/renewal-operational.yml
+@@ -418,6 +418,8 @@
+           retention-days: 14
+           if-no-files-found: error
+   finalize:
++    outputs:
++      skip_notification: ${{ steps.committed.outputs.skip_notification }}
+     needs: [prepare, worker, incumbent]
+     if: always() && !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.enabled == 'true' && needs.prepare.outputs.checkpoint != ''
+     runs-on: ubuntu-latest
+@@ -491,6 +493,7 @@
+             python -u scripts/renewal_operational.py finish "$ROUND" "$RUNNER_TEMP/workers"
+           fi
+       - name: Commit entire verified round atomically
++        id: committed
+         if: success() && steps.merge.outputs.complete == 'true'
+         env:
+           ROUND: ${{ needs.prepare.outputs.round }}
+@@ -501,6 +504,13 @@
+           git add "$base/rounds/$ROUND" "$base/latest.json" "$base/state.json" "$base/promotion/production.json" "$base/promotion/summary.json" "$base/promotion/decisions/$ROUND.json" "$base/renewal_sessions/$ROUND/plan.json.gz" "$base/renewal_sessions/$ROUND/boundary.json.gz" "$base/renewal_sessions/$ROUND/handoff.json.gz"
+           git commit -m "Renewal: complete research round $ROUND"
+           bash scripts/push_renewal_transaction.sh final "$ROUND"
++          # Skip the extra runner only for a confirmed non-promotion decision.
++          # Missing/malformed evidence leaves notification validation enabled.
++          if jq -e --argjson n "$ROUND" '.round == $n and (.status == "not_qualified" or .status == "implementation_pending" or .status == "previously_adopted" or .status == "comparison_pending" or .status == "pending")' "$base/promotion/decisions/$ROUND.json" >/dev/null; then
++            echo "skip_notification=true" >> "$GITHUB_OUTPUT"
++          else
++            echo "skip_notification=false" >> "$GITHUB_OUTPUT"
++          fi
+       - name: Preserve only verified worker checkpoints on incomplete merge
+         if: failure() && steps.merge.outputs.complete != 'true'
+         env:
+@@ -540,7 +550,7 @@
+ 
+   notify-adoption:
+     needs: [prepare, finalize]
+-    if: needs.finalize.result == 'success' && needs.prepare.outputs.enabled == 'true' && needs.prepare.outputs.round != ''
++    if: needs.finalize.result == 'success' && needs.prepare.outputs.enabled == 'true' && needs.prepare.outputs.round != '' && needs.finalize.outputs.skip_notification != 'true'
+     runs-on: ubuntu-latest
+     concurrency:
+       group: predictjra-adoption-notification

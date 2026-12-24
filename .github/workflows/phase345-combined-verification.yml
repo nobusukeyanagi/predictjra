@@ -1,4 +1,6 @@
 name: 10 第3～第5弾高速化 組み合わせ検証
+# Historical display name retained until the protected workflow contract can be updated.
+# The active job below is the isolated phase 6 benchmark.
 on:
   workflow_dispatch:
   push:
@@ -7,42 +9,35 @@ on:
       - '.github/workflows/phase345-combined-verification.yml'
 permissions:
   contents: read
-  actions: read
 concurrency:
-  group: predictjra-phase345-combined-verification
+  group: predictjra-phase6-r682-verification
   cancel-in-progress: false
 env:
   OMP_NUM_THREADS: '2'
   OPENBLAS_NUM_THREADS: '2'
   MKL_NUM_THREADS: '2'
-  SOURCE_RUN_ID: '51267302550'
-  STAGE: .github/renewal-speedup/phase345-next
 jobs:
   verify:
-    name: Exact R642 baseline and production candidate
+    name: 第6弾 R682 全期間コンテキスト再利用検証
+    # The normal research chain did not emit an eligible workflow_run event.
+    # A path-scoped push or manual dispatch explicitly starts this experiment.
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - name: Require confirmed R642 evidence and original successful workflow
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Require the completed R682 fixture
         run: |
-          set -euo pipefail
-          test "$(jq -er .round data/history_cache/continuous_lab/state.json)" -gt 642
-          test -f data/history_cache/continuous_lab/rounds/642/report.json
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" > "$RUNNER_TEMP/source-run.json"
-          jq -e '.name=="02 理論研究" and .status=="completed" and .conclusion=="success" and .head_sha=="19f5947b19fe52ace9685176a99a0ef43ffae762"' "$RUNNER_TEMP/source-run.json" >/dev/null
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/jobs?per_page=100" > "$RUNNER_TEMP/source-jobs.json"
+          test "$(jq -er .round data/history_cache/continuous_lab/state.json)" -gt 682
+          test -f data/history_cache/continuous_lab/rounds/682/report.json
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13.18'
           cache: pip
       - run: python -m pip install -r requirements.txt
-      - name: Compute exact compatible generation cache prefix
+      - name: Compute exact compatible cache prefix
         id: scope
         env:
           PYTHONPATH: scripts
@@ -54,90 +49,15 @@ jobs:
         continue-on-error: true
         with:
           path: .ci-renewal-cache/generation
-          key: ${{ steps.scope.outputs.prefix }}51267302550-1
+          key: ${{ steps.scope.outputs.prefix }}51517060996-1
           restore-keys: ${{ steps.scope.outputs.prefix }}
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ env.SOURCE_RUN_ID }}
-          pattern: renewal-operational-*
-          path: ${{ runner.temp }}/phase345-workers
-          merge-multiple: true
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ env.SOURCE_RUN_ID }}
-          name: renewal-incumbent-control
-          path: ${{ runner.temp }}/phase345-incumbent
-      - name: Baseline against confirmed R642
+      - name: Compare baseline and candidate exact R682 prediction vectors
         env:
           PYTHONPATH: scripts
         run: |
-          mkdir "$RUNNER_TEMP/phase345-work"
-          python "$STAGE/verify.py" baseline "$RUNNER_TEMP/phase345-work" "$RUNNER_TEMP/phase345-workers" "$RUNNER_TEMP/phase345-incumbent" "$RUNNER_TEMP/source-jobs.json"
-      - name: Apply the exact staged candidate in this isolated checkout
-        run: |
-          git apply --check --index "$STAGE/combined.patch"
-          git apply --index "$STAGE/combined.patch"
-          git diff --cached --check
-      - name: Verify checkpoint corruption recovery and sample prefetch
-        env:
-          PYTHONPATH: scripts
-        run: |
-          env -u GITHUB_OUTPUT python scripts/test_renewal_session.py
-          env -u GITHUB_OUTPUT python scripts/test_novelty_prefetch.py
-      - name: Compare actual candidate code against the identical frozen inputs
-        env:
-          PYTHONPATH: scripts
-        run: |
-          python "$STAGE/verify.py" candidate "$RUNNER_TEMP/phase345-work" "$RUNNER_TEMP/phase345-workers" "$RUNNER_TEMP/phase345-incumbent" "$RUNNER_TEMP/source-jobs.json"
-          python "$STAGE/verify.py" proof "$RUNNER_TEMP/phase345-work"
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: phase345-r642-comparison
-          path: ${{ runner.temp }}/phase345-work/*.json
-          if-no-files-found: ignore
+          python .github/renewal-speedup/phase6/verify.py "$PWD/.ci-renewal-cache/generation" "$RUNNER_TEMP/phase6-work" "$RUNNER_TEMP/phase6-report.json"
       - uses: actions/upload-artifact@v7
         with:
-          name: phase345-verified
-          path: ${{ runner.temp }}/phase345-work/verified.json
+          name: phase6-r682-comparison
+          path: ${{ runner.temp }}/phase6-report.json
           if-no-files-found: error
-  publish-proof:
-    name: Publish proof only (no production code)
-    needs: verify
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: main
-          fetch-depth: 0
-      - uses: actions/download-artifact@v8
-        with:
-          name: phase345-verified
-          path: ${{ runner.temp }}/phase345-proof
-      - name: Safely publish proof for the next unfrozen round
-        run: |
-          set -euo pipefail
-          proof="$RUNNER_TEMP/phase345-proof/verified.json"
-          jq -e --arg run "$GITHUB_RUN_ID" '.status=="exact-match" and .round==642 and .run==$run and .theories==144 and .models==12 and .equalVectors>0' "$proof" >/dev/null
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for attempt in 1 2 3 4 5; do
-            git fetch --no-tags origin main
-            git reset --hard FETCH_HEAD
-            test -f "$STAGE/activate.sh" || { echo "Stage already retired; no proof write"; exit 0; }
-            [[ "$(sha256sum "$STAGE/combined.patch" | cut -d' ' -f1)" == "$(jq -er .patch "$proof")" ]]
-            [[ "$(sha256sum "$STAGE/verify.py" | cut -d' ' -f1)" == "$(jq -er .verifier "$proof")" ]]
-            if cmp -s "$proof" "$STAGE/verified.json"; then exit 0; fi
-            cp "$proof" "$STAGE/verified.json"
-            git add "$STAGE/verified.json"
-            git commit -m "Research speedup: record exact combined R642 verification"
-            if git push origin HEAD:main; then exit 0; fi
-            sleep 5
-          done
-          echo "::error::Could not publish verification proof without clobbering concurrent research"
-          exit 1

@@ -10,6 +10,10 @@ if [[ -f .github/renewal-speedup/phase345-next/activate.sh ]]; then
   bash .github/renewal-speedup/phase345-next/activate.sh
   exit 0
 fi
+if [[ -f .github/renewal-speedup/notification-next/activate.sh ]]; then
+  bash .github/renewal-speedup/notification-next/activate.sh
+  exit 0
+fi
 first=.github/renewal-next
 second=.github/renewal-parallel-next
 store=data/history_cache/continuous_lab
