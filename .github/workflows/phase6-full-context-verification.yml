@@ -1,0 +1,69 @@
+name: 第6弾高速化 隔離検証
+on:
+  push:
+    branches: [speedup/phase6-full-context]
+    paths:
+      - '.github/renewal-speedup/phase6/**'
+      - '.github/workflows/phase6-full-context-verification.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: predictjra-phase6-isolated-verification
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+jobs:
+  verify:
+    name: R669 full-fallback exact A/B (read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.18'
+      - name: Pin original complete R669 and preserve experiment files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: scripts
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/phase6"
+          mkdir -p "$work/fixture/668" "$work/fixture/669"
+          cp -R .github/renewal-speedup/phase6 "$work/experiment"
+          store=data/history_cache/continuous_lab/renewal_sessions
+          for r in 668 669; do
+            cp "$store/$r/"{plan,boundary}.json.gz "$work/fixture/$r/"
+          done
+          test -f data/history_cache/continuous_lab/rounds/669/report.json
+          test "$(jq -er .round data/history_cache/continuous_lab/state.json)" -gt 669
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51400995778" | jq -e '.name=="02 理論研究" and .status=="completed" and .conclusion=="success"' >/dev/null
+          code="$(python -c 'from core.renewal_envelope import read_envelope; from pathlib import Path; import os; p=read_envelope(Path(os.environ["RUNNER_TEMP"])/"phase6/fixture/669/plan.json.gz"); assert p["round"]==669; print(p["codeCommit"])')"
+          git checkout --detach "$code"
+          python -m pip install -r requirements.txt
+      - name: Identical seed scores and sample data (no production cache writes)
+        run: python "$RUNNER_TEMP/phase6/experiment/verify.py" prepare "$RUNNER_TEMP/phase6"
+      - name: Baseline frozen R669
+        run: python "$RUNNER_TEMP/phase6/experiment/verify.py" baseline "$RUNNER_TEMP/phase6"
+      - name: Apply exact candidate only to isolated checkout
+        run: |
+          git apply --check "$RUNNER_TEMP/phase6/experiment/full-context.patch"
+          git apply "$RUNNER_TEMP/phase6/experiment/full-context.patch"
+          git diff --check
+      - name: Candidate and proof
+        run: |
+          python "$RUNNER_TEMP/phase6/experiment/verify.py" candidate "$RUNNER_TEMP/phase6"
+          python "$RUNNER_TEMP/phase6/experiment/verify.py" proof "$RUNNER_TEMP/phase6"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: phase6-r669-read-only-comparison
+          path: ${{ runner.temp }}/phase6/*.json
+          if-no-files-found: ignore

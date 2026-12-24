@@ -1,0 +1,37 @@
+--- a/scripts/core/renewal_coevolution_plan.py
++++ b/scripts/core/renewal_coevolution_plan.py
+@@ -211,19 +211,25 @@
+         return [prepare_prediction(self.models[mid],d,r,e,h)
+                 for d,r,e,h in self.sample_stream(mid)]
+ 
++    @lru_cache(maxsize=1)
++    def full_contexts(self,mid):
++        # Keep only one complete model's prediction-time contexts. Full
++        # fallback still examines every race, in the original stream order.
++        # Prepared contexts are identical to the per-rule preparation used
++        # by predict_rules; no sample or judgment data substitutes for them.
++        from .renewal_worker import prepare_prediction
++        return [prepare_prediction(self.models[mid],d,r,e,h)
++                for d,r,e,h in self.stream(mid)[0]]
++
+     @lru_cache(maxsize=2048)
+     def vectors(self, mid, key, full):
+-        from .renewal_worker import predict_rules, predict_prepared
++        from .renewal_worker import predict_prepared
+         from select_renewal_parents import encode
+         picks = []
+-        if full:
+-            for d,r,e,h in self.stream(mid)[0]:
+-                p = predict_rules(self.models[mid], [self.rules[key]], d,r,e,h)[0]
+-                picks.append([*p["axes"],*p["opponents"]])
+-        else:
+-            for context in self.sample_contexts(mid):
+-                p = predict_prepared(context,[self.rules[key]])[0]
+-                picks.append([*p["axes"],*p["opponents"]])
++        contexts = self.full_contexts(mid) if full else self.sample_contexts(mid)
++        for context in contexts:
++            p = predict_prepared(context,[self.rules[key]])[0]
++            picks.append([*p["axes"],*p["opponents"]])
+         return encode(picks)
+ 
+     def __call__(self, model, candidate, references):
