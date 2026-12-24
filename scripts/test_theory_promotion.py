@@ -38,7 +38,7 @@ assert comparison_incumbent(empty)["id"]=="unified-d3-main-v1"
 assert adoption_status(candidate,{"passed":False,"checks":{"researchImprovement":True,"checkImprovement":False}},pending_current,pending_cfg,"2026-12-10")=="not_qualified"
 assert adoption_status(candidate,{"passed":False,"checks":{"researchImprovement":None,"checkImprovement":False}},pending_current,pending_cfg,"2026-12-10")=="not_qualified"
 assert adoption_status(candidate,{"passed":False,"checks":{"researchImprovement":None,"checkImprovement":True}},pending_current,pending_cfg,"2026-12-10")=="comparison_pending"
-assert adoption_status(candidate,{"passed":True,"checks":{"researchImprovement":True,"checkImprovement":True}},pending_current,pending_cfg,"2026-12-10")=="pending"
+assert adoption_status(candidate,{"passed":True,"checks":{"researchImprovement":True,"checkImprovement":True}},pending_current,pending_cfg,"2026-12-10")=="qualified"
 assert adoption_status(pending_current,{"passed":False},pending_current,pending_cfg,"2026-12-10")=="pending"
 print("PASS historical-only promotion, implementation guard and readoption protection")
 

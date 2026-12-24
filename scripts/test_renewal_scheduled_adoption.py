@@ -40,7 +40,7 @@ def rejects(msg,**kwargs):
     else:raise AssertionError("expected rejection: "+msg)
 
 passed={"passed":True,"checks":checks}
-bundle=build(passed)
+bundle=build(passed,candidate={**winner,"id":"incumbent"})
 assert bundle["decision"]["status"]=="pending"
 assert bundle["decision"]["historical"]==passed
 assert bundle["decision"]["effectiveDate"] is None
@@ -66,9 +66,37 @@ with TemporaryDirectory() as tmp:
 # The already scheduled theory may also recur without another promotion.
 assert build(passed,candidate={**winner,"id":"incumbent"})["decision"]["status"]=="pending"
 assert build({"passed":False,"checks":{**checks,"checkImprovement":False}})["decision"]["status"]=="not_qualified"
-rejects("unexpected adoption event",hist=passed,verified_event=event)
+rejects("unexpected adoption event",hist=passed,candidate={**winner,"id":"incumbent"},verified_event=event)
+rejects("requires verified adoption preflight",hist=passed)
+proposed={"event":"promote","id":winner["id"],"spec":winner["spec"],"eventId":"test-new",
+          "effectiveDate":"2026-12-25","codeDigest":"verified","runtimeManifest":{"verified":True},
+          "previous":{"id":current["id"]},"reason":{"round":684,"sourceCommit":"source","historical":passed}}
+result=build(passed,verified_event=proposed)
+assert result["decision"]["status"]=="promoted"
+assert result["production"]["events"]==[event,proposed]
+assert result["nextState"]["round"]==685 and production==original
+assert gate.active_for(DAY,result["production"])["id"]==gate.LEGACY["id"]
+assert gate.active_for("2026-12-25",result["production"])["id"]==winner["id"]
+assert gate.comparison_incumbent(result["production"])["id"]==winner["id"]
+rejects("invalid adoption effective date",hist=passed,verified_event={**proposed,"effectiveDate":DAY})
 rejects("requires verified adoption preflight",hist=passed,day="2026-12-25")
 rejects("pending adoption without a scheduled event",hist=passed,day="2026-12-25",forced_status="pending")
 rejects("unresolved adoption status: comparison_pending",hist={"passed":False,"checks":{**checks,"checkImprovement":None}})
-rejects("unresolved adoption status: implementation_pending",hist=passed,day="2026-12-25",candidate={**winner,"spec":{"family":"renewal"}})
+rejects("unresolved adoption status: implementation_pending",hist=passed,candidate={**winner,"spec":{"family":"renewal"}})
 print("PASS scheduled adoption preserves decision, production and research continuity; unresolved evidence fails closed")
+
+# new_event cannot backdate or displace a later scheduled date. All writes stay isolated.
+with TemporaryDirectory() as tmp:
+    path=Path(tmp)/"production.json"
+    cfg=deepcopy(production)
+    with patch.object(gate,"CONFIG",path),patch.object(gate,"today",return_value=DAY),patch.object(gate,"write",side_effect=write_json),patch.object(gate,"lab") as lab:
+        lab.return_value.sha.return_value="0123456789abcdef"
+        e=gate.new_event(cfg,winner,current,[{"date":"2026-12-24","races":[{}]}],"promote",{"round":684})
+        assert e["effectiveDate"]=="2026-12-25"
+        later={"id":"later","spec":{"family":"index"}}
+        assert gate.new_event(cfg,later,e,[{"date":"2026-12-28","races":[{}]}],"promote",{"round":685})["effectiveDate"]=="2026-12-29"
+        final={"id":"final","spec":{"family":"index"}}
+        assert gate.new_event(cfg,final,cfg["events"][-1],[],"promote",{"round":686})["effectiveDate"]=="2026-12-29"
+        assert gate.active_for("2026-12-25",cfg)["id"]==winner["id"]
+        assert gate.active_for("2026-12-29",cfg)["id"]==final["id"]
+print("PASS consecutive future adoptions, same-day precedence and published race protection")

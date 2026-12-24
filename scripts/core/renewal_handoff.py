@@ -4,7 +4,7 @@ The caller must commit the entire verified bundle as one transaction, after
 rechecking the live maintenance boundary, state and incumbent. A qualified
 candidate needs a separately verified adoption event; absence of that event
 must never be treated as a completed round unless the existing adoption gate
-explicitly defers it because another adoption is scheduled.
+identifies the same already registered, future-effective theory.
 """
 from copy import deepcopy
 from .renewal_layout import fingerprint,ROLES,heat_for_round,parent_slot_count
@@ -47,6 +47,8 @@ def stage(plan,boundary,incumbent,baseline,proof,state,production,*,verified_eve
             raise ValueError("invalid verified event")
         if any(e.get("eventId")==event["eventId"] or e["id"]==event["id"] for e in cfg["events"]):
             raise ValueError("duplicate adoption")
+        if event["effectiveDate"]<=day or any(e["effectiveDate"]>event["effectiveDate"] for e in cfg["events"]):
+            raise ValueError("invalid adoption effective date")
         cfg["events"].append(event)
         effective=event["effectiveDate"];status="promoted"
     elif verified_event is not None:
@@ -55,7 +57,7 @@ def stage(plan,boundary,incumbent,baseline,proof,state,production,*,verified_eve
     # registered event is scheduled. Keep the report and decision, continue
     # research, and do not modify production. Other unresolved states remain
     # fail-closed: missing comparison or implementation evidence is not safe.
-    if status=="pending" and not any(e["effectiveDate"]>day for e in production["events"]):
+    if status=="pending" and not (winner["id"]==current["id"] and any(e["id"]==winner["id"] and e["effectiveDate"]>day for e in production["events"])):
         raise ValueError("pending adoption without a scheduled event")
     if status not in ("not_qualified","previously_adopted","adopted","promoted","pending"):
         raise ValueError("unresolved adoption status: "+status)

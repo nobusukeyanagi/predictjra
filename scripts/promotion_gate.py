@@ -249,9 +249,14 @@ def new_event(cfg,chosen,previous,days,event,reason,*,preflight=None):
         raise ValueError("Only new theory adoption is supported")
     existing=next((e for e in cfg["events"] if e["event"]=="promote" and e["id"]==chosen["id"]),None)
     if existing:return existing
+    if previous["id"]!=comparison_incumbent(cfg)["id"]:
+        raise ValueError("Stale adoption incumbent")
+    # Keep the schedule monotonic. A later adoption on the same date wins
+    # via active_for(), without changing an already published race.
+    activation=max(effective_date(days),*(e["effectiveDate"] for e in cfg["events"])) if cfg["events"] else effective_date(days)
     e={"id":chosen["id"],"spec":deepcopy(chosen.get("spec")),"codeDigest":chosen.get("codeDigest"),
        "eventId":lab().sha([event,chosen["id"],now()])[:16],
-       "effectiveDate":effective_date(days),"createdAt":now(),"event":event,"reason":deepcopy(reason),
+       "effectiveDate":activation,"createdAt":now(),"event":event,"reason":deepcopy(reason),
        "previous":{"id":previous["id"],"spec":deepcopy(previous.get("spec")),"codeDigest":previous.get("codeDigest")}}
     if chosen.get("runtimeManifest"):e["runtimeManifest"]=deepcopy(chosen["runtimeManifest"])
     if previous.get("runtimeManifest"):e["previous"]["runtimeManifest"]=deepcopy(previous["runtimeManifest"])
@@ -271,7 +276,8 @@ def adoption_status(champion,hist,current,cfg,day):
     if any(v is False for v in checks.values()):return "not_qualified"
     if any(v is None for v in checks.values()):return "comparison_pending"
     if not hist["passed"]:return "not_qualified"
-    if scheduled:return "pending"
+    # A future activation never blocks a *different* qualifying candidate.
+    # The comparator remains the most recently registered theory.
     if champion["spec"].get("family") in ("expanded","renewal"):
         evidence=champion.get("predictionFingerprints",{})
         years=champion.get("yearly",{})
