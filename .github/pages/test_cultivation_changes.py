@@ -56,3 +56,51 @@ rows=previous_models(plan,boundary,sources)
 assert rows[11]["status"]=="promoted" and rows[11]["nextGroup"]=="maintain"
 assert rows[6]["status"]=="retired"
 print("PASS all 12 previous model representatives and exact promotion/retirement flags")
+
+# R676 transition and R677+ turnover must use the same 7+2 selection
+# as the researcher, including one demotion and exactly one retirement.
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from core.renewal_cultivation import turnover_result
+from core.renewal_layout import STABILITY_LAYOUT, ROLES
+from parent_rule_display import annotate_coevolution
+
+def turnover_fixture(n):
+    rows=[];models=[]
+    for i in range(12):
+        group="maintain" if i<6 else "cultivate" if i<11 else "explore"
+        role=("score" if i==0 else "stability" if i<3 else "expansion") if i<6 else "ABCDE"[i-6] if i<11 else "1"
+        item={"id":f"{n}-{i}","number":i*12+1,"modelId":f"{n}-m{i}","group":group,
+              "role":role,"researchScore":100-i,"stability":100-i,"validationScore":50+i}
+        rows.append(item)
+        models.append({"modelIdentity":item["modelId"],"group":group,"role":role,"theories":[item]})
+    return rows,models
+
+def parent_groups(rows):
+    return dict(zip(ROLES,[rows[:1],rows[1:3],rows[3:6]]))
+
+old,_=turnover_fixture(676)
+r,models=turnover_fixture(677)
+incoming=parent_groups(old[:6])
+previous_choices,_=turnover_result(676,incoming,old)
+for model in models[6:11]:
+    model["parentId"]=previous_choices[model["role"]]["id"]
+plan={"round":677,"parents":incoming,"layout":{"models":models}}
+# B is the duty model at R677; model 5 falls out and beats the explorer.
+next_parents=parent_groups(r[:5]+[r[7]])
+boundary={"round":677,"ranked":r,"parents":next_parents,"layoutVersion":STABILITY_LAYOUT}
+choices,loser=turnover_result(677,next_parents,r)
+assert choices["B"]["modelId"]==r[5]["modelId"] and loser==r[11]
+published=previous_models(plan,boundary,choices,stable=True)
+assert published[5]["status"]=="demoted" and published[7]["status"]=="promoted"
+assert published[11]["status"]=="retired" and sum(x["status"]=="retired" for x in published)==1
+renewal={"previousModels":published,"parents":{k:[dict(x) for x in v] for k,v in next_parents.items()},
+         "turnoverBoundaryStart":676,"selectionTransitionPending":False}
+with TemporaryDirectory() as temp, patch("parent_rule_display.read_envelope",return_value={"ranked":old}):
+    annotate_coevolution(renewal,677,plan,boundary,Path(temp))
+# A pending R676 migration must not pretend that the old selection is final.
+old_plan={"round":676,"layout":{"models":turnover_fixture(676)[1]}}
+pending=previous_models(old_plan,{"round":676,"ranked":old,"parents":incoming},{},stable=True,pending=True)
+assert all(x["status"]=="pending" for x in pending)
+print("PASS R676/R677 turnover representatives, frozen cultivation provenance and pending state")

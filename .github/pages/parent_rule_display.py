@@ -7,7 +7,7 @@ from pathlib import Path
 from core.renewal_envelope import read_envelope
 from core.renewal_rule_policy import rule_id
 from core.renewal_layout import period_research_score,ROLES,fingerprint,model_count,CULTIVATION_START,CULTIVATION_ROLES,ranked_rule_counts
-from core.renewal_cultivation import cultivation_sources as fixed_sources,coevolution_sources
+from core.renewal_cultivation import cultivation_sources as fixed_sources,coevolution_sources,turnover_result
 
 ROOT=Path(__file__).resolve().parents[2]
 STORE=ROOT/"data/history_cache/continuous_lab"
@@ -119,7 +119,7 @@ def cultivation_changes(plan,sources,previous_sources):
         changes.append(model["group"]!="cultivate" or model["parentId"] not in prior_ids)
     return changes
 
-def previous_models(plan,boundary,sources,*,stable=False):
+def previous_models(plan,boundary,sources,*,stable=False,pending=False):
     """Represent every previous model by its best research theory.
 
     Use the completed session's model identities and verified next sources;
@@ -144,33 +144,39 @@ def previous_models(plan,boundary,sources,*,stable=False):
             or not any(t["id"]==e["id"] and t["number"]==e["number"] for t in model["theories"])):
             raise ValueError("previous model representative mismatch")
         target="maintain" if mid in maintain else "cultivate" if mid in cultivate else None
-        status="retired" if target is None else "continued" if target==group else "promoted"
+        status="pending" if pending else "retired" if target is None else "continued" if target==group else "demoted" if group=="maintain" and target=="cultivate" else "promoted"
         rows.append({"modelId":mid,"group":group,"theoryNumber":f'R{n}-{e["number"]:02d}',
                      "researchScore":e["researchScore"],"checkScore":e.get("validationScore"),
                      "status":status,"nextGroup":target})
     return rows
 
-from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START
+from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START
 
 def annotate_coevolution(renewal,n,plan,boundary,store):
     """Use the real next selection, including R600→R601's six-parent migration."""
     parents=boundary["parents"]
     stable=boundary.get("layoutVersion")==STABILITY_LAYOUT
     active_path=store/"renewal_sessions"/str(n+1)/"plan.json.gz"
+    pending=n==TURNOVER_BOUNDARY_START and not active_path.exists()
     if active_path.exists():
         active=read_envelope(active_path)
         if (active["round"]!=n+1 or active["layout"]["version"] not in COEVOLUTION_LAYOUTS
             or active["identity"]!=fingerprint({k:v for k,v in active.items() if k!="identity"})):
             raise ValueError("invalid active coevolution plan")
-        if n>=601 and n+1!=STABILITY_POLICY_START and active["parents"]!=parents:raise ValueError("next coevolution parents changed")
+        if n>=601 and n+1 not in (STABILITY_POLICY_START,TURNOVER_BOUNDARY_START+1) and active["parents"]!=parents:raise ValueError("next coevolution parents changed")
         parents=active["parents"]
         stable=active["layout"]["version"]==STABILITY_LAYOUT
     elif n<601:
         raise ValueError("R601 display requires a real frozen migration plan")
     if {r:len(parents[r]) for r in ROLES}!={"score":1,"stability":2,"expansion":3}:
         raise ValueError("incomplete six-parent selection")
-    choices=coevolution_sources(n+1,parents,boundary["ranked"],stable=stable)
-    expected=previous_models(plan,{**boundary,"parents":parents},choices,stable=stable)
+    if n>=TURNOVER_BOUNDARY_START:
+        if renewal.get("turnoverBoundaryStart")!=TURNOVER_BOUNDARY_START or renewal.get("selectionTransitionPending")!=pending:
+            raise ValueError("incorrect turnover display state")
+        choices={} if pending else turnover_result(n,parents,boundary["ranked"])[0]
+    else:
+        choices=coevolution_sources(n+1,parents,boundary["ranked"],stable=stable)
+    expected=previous_models(plan,{**boundary,"parents":parents},choices,stable=stable,pending=pending)
     published=renewal.get("previousModels",[])
     if [{k:r.get(k) for k in e} for r,e in zip(published,expected)]!=expected or len(published)!=len(expected):
         raise ValueError("published coevolution model representatives differ")
@@ -185,7 +191,8 @@ def annotate_coevolution(renewal,n,plan,boundary,store):
         for row in rows:row["changed"]=row["modelId"] not in old
     if n>=601:
         prior=read_envelope(store/"renewal_sessions"/str(n-1)/"boundary.json.gz")
-        prior_sources=coevolution_sources(n,plan["parents"],prior["ranked"])
+        prior_sources=(turnover_result(n-1,plan["parents"],prior["ranked"])[0]
+                       if n>TURNOVER_BOUNDARY_START else coevolution_sources(n,plan["parents"],prior["ranked"]))
         actual={m["role"]:m["parentId"] for m in plan["layout"]["models"] if m["group"]=="cultivate"}
         if actual!={r:e["id"] for r,e in prior_sources.items()}:
             raise ValueError("completed coevolution cultivation lineage mismatch")
