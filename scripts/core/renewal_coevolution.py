@@ -213,7 +213,7 @@ def generate_models(round_no, parents, cultivation, *, seen_models=()):
                         if model is not None:
                             return model
             else:
-                from index_score_cache import effective_model_config
+                from .index_score_cache import effective_model_config
                 cfg = parent["spec"]["config"]
                 cap = 22000 if cfg.get("algorithm") == "extra-trees" else 40000 if cfg.get("algorithm") == "logistic" else 90000
                 windows = list(range(12000,cap+1,100))
