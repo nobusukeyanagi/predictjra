@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from core.renewal_envelope import write_envelope
 from core.renewal_layout import model_count
-from model_ancestry import ModelAncestry,enrich
+from model_ancestry import ModelAncestry,enrich,parent_history
 
 
 def archive(store,n,parents,*,old=False):
@@ -19,7 +19,7 @@ def archive(store,n,parents,*,old=False):
             tid=f"{n:04d}{i:02d}{j:02d}".ljust(64,"a")
             ids.append(tid)
             specs[tid]={"model":{"structure":{"family":"fixture","slot":i,"round":n},"spec":{}},"rule":{"slot":j}}
-            slots[tid]={"parentId":parents.get(i),"ruleRole":str(j)}
+            slots[tid]={"parentId":parents.get(i),"ruleRole":str(j),"modelGroup":"maintain" if i<6 else "cultivate" if i<11 else "explore","modelRole":"score" if i<3 else "expansion" if i<6 else str(i)}
             ranked.append({"id":tid,"score":100+j,"researchScore":100+j,"stability":100-j})
         models.append({"modelIdentity":str(i),"parentId":parents.get(i),"theories":[{"id":tid} for tid in ids]})
     identity=f"fixture-{n}"
@@ -67,6 +67,19 @@ def test():
         assert rows[0]["status"]=="promoted" and rows[0]["ancestorTheoryNumber"]=="R105-02"
         assert rows[4]["ancestorTheoryNumber"] is None
         assert rows[-1]["ancestorTheoryNumber"]==rows[-1]["theoryNumber"]
+        history=parent_history(trace,607)
+        assert [r["round"] for r in history]==[606,607]
+        models=history[-1]["models"]
+        assert len(models)==12 and models[3]["sourceSlot"]==2
+        assert models[0]["sourceTheoryNumber"]=="R606-01"
+        assert models[1]["group"]=="maintain" and models[3]["group"]=="improve"
+        assert models[4]["sourceSlot"] is None and models[4]["new"] is False
+        assert models[11]["new"] is True and models[11]["sourceSlot"] is None
+        # Missing rounds break the lines rather than jumping over a gap.
+        archive(store,609,{0:r607[0]})
+        gap=parent_history(trace,609)
+        assert [r["round"] for r in gap]==[606,607,609]
+        assert gap[-1]["models"][0]["sourceSlot"] is None and not gap[-1]["models"][0]["new"]
         # R601+ cannot silently attach an earlier occurrence across a gap.
         archive(store,608,{0:r605[0]})
         assert ModelAncestry(store).for_number(608,"R608-01") is None
@@ -75,3 +88,4 @@ def test():
 if __name__=="__main__":
     test()
     print("PASS exact model ancestry, shared roots, birth representatives and missing source")
+

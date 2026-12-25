@@ -136,7 +136,7 @@
 .lab-theory-matrix thead th[data-model-group="maintain"]{background:#218477}
 .lab-theory-matrix thead th[data-model-group="improve"]{background:#465CB5}
 .lab-theory-matrix thead th[data-model-group="cultivate"]{background:#A34E85}
-.lab-theory-matrix thead th[data-model-group="explore"]{background:#B58A24;color:var(--ink)}
+.lab-theory-matrix thead th[data-model-group="explore"]{background:#B58A24;color:#fff}
 .lab-scroll .lab-theory-matrix tbody th{background:var(--surface);color:var(--ink);font-weight:700}
 .lab-scroll .lab-theory-matrix tbody td{font-weight:400}
 
@@ -146,3 +146,15 @@
 /* R601: four display model categories, same compact table and flow styling. */
 .lab-cycle-categories.lab-cycle-coevolution{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media(max-width:640px){.lab-cycle-categories.lab-cycle-coevolution{gap:4px}.lab-cycle-coevolution .lab-policy-block{padding-inline:3px}}
+
+
+/* Parent-model lineage: a fixed slot axis and a scrollable round axis. */
+.lab-parent-flow{display:flex;min-width:0;max-width:100%;margin:4px 0}
+.lab-parent-flow-axis{flex:0 0 76px;width:76px}
+.lab-parent-flow-scroll{flex:1;min-width:0;overflow-x:auto;overscroll-behavior-x:contain}
+.lab-parent-flow svg{display:block}
+.lab-parent-flow-scroll svg{max-width:none}
+.lab-parent-flow-legend{margin-bottom:12px}
+.lab-parent-flow-point{cursor:pointer}
+.lab-parent-flow-detail{font-size:12px;color:var(--muted);min-height:1.5em;text-align:center;margin:2px 0}
+@media(max-width:600px){.lab-parent-flow-axis{flex-basis:65px;width:65px}.lab-parent-flow-axis svg{width:65px}}

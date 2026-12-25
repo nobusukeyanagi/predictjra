@@ -343,6 +343,71 @@ function previousCultivationDuel(renewal,cultivation){
  return cultivation[(n-start)%5]||null;
 }
 
+// A round-to-round model slot graph. The links come from the committed
+// plan's parent IDs, not from similar scores or matching ancestor labels.
+function renderParentHistory(d){
+ const host=$('lab-parent-history');
+ const oldScroll=host.querySelector('.lab-parent-flow-scroll');
+ const followLatest=!oldScroll||oldScroll.scrollWidth-oldScroll.clientWidth-oldScroll.scrollLeft<8;
+ const oldLeft=oldScroll?.scrollLeft||0;
+ host.replaceChildren();
+ const history=(d.renewal?.parentModelHistory||[]).filter(r=>Number.isInteger(r.round)&&r.round>=606&&r.models?.length===12).sort((a,b)=>a.round-b.round);
+ host.hidden=!history.length;
+ if(!history.length)return;
+ const first=606,last=history.at(-1).round,step=14,left=21,right=22,height=270;
+ const width=Math.max(100,left+(last-first)*step+right);
+ const x=n=>left+(n-first)*step,y=i=>16+i*20;
+ const slotNames=['継承1','継承2','継承3','独自1','独自2','独自3','育成A','育成B','育成C','育成D','育成E','探索'];
+ const groupNames={maintain:'継承',improve:'独自',cultivate:'育成',explore:'探索'};
+ const lookup=new Map(history.map(r=>[r.round,r]));
+ const {svg,add}=svgChart(width,height,'R606からR'+last+'までの親モデル入替の変遷');
+ svg.setAttribute('width',width);svg.setAttribute('height',height);
+ const {svg:axis,add:axisAdd}=svgChart(76,height,'モデル枠');
+ axis.setAttribute('width',76);axis.setAttribute('height',height);axis.setAttribute('preserveAspectRatio','none');
+ for(let i=0;i<12;i++){
+  const color=RESEARCH_CATEGORY_COLORS[i<3?'maintain':i<6?'improve':i<11?'cultivate':'explore'];
+  axisAdd('text',{x:70,y:y(i)+4,'text-anchor':'end','font-size':12,fill:color},slotNames[i]);
+  add('line',{x1:0,x2:width,y1:y(i),y2:y(i),stroke:'#e1e5e2','stroke-width':1});
+ }
+ for(let n=first;n<=last;n++){
+  if(n!==first&&n!==last&&(n%5!==0||n-first<4||last-n<4))continue;
+  add('line',{x1:x(n),x2:x(n),y1:6,y2:246,stroke:'#d5dad7','stroke-dasharray':'2 3'});
+  add('text',{x:x(n),y:260,'font-size':10,'text-anchor':'middle',fill:'#65716a'},'R'+n);
+ }
+ const validSource=m=>Number.isInteger(m.sourceSlot)&&m.sourceSlot>=0&&m.sourceSlot<12;
+ for(const r of history){
+  if(!lookup.has(r.round-1))continue;
+  r.models.forEach((m,i)=>{
+   if(!validSource(m))return;
+   const a=m.sourceSlot;
+   add('line',{x1:x(r.round-1),y1:y(a),x2:x(r.round),y2:y(i),stroke:RESEARCH_CATEGORY_COLORS[m.group]||'#65716a','stroke-width':a===i?2:2.5,'stroke-opacity':a===i?.8:1,'data-parent-link':a+'-'+i});
+  });
+ }
+ const detail=node('p','点を選択すると、移動元の理論番号を確認できます。','lab-parent-flow-detail');
+ for(const r of history){
+  const next=lookup.get(r.round+1);
+  const knownNext=next&&next.models.every(m=>m.new||validSource(m));
+  const sourceSlots=new Set(next?.models.filter(validSource).map(m=>m.sourceSlot)||[]);
+  r.models.forEach((m,i)=>{
+   const color=RESEARCH_CATEGORY_COLORS[m.group]||'#65716a';
+   const retired=knownNext&&!sourceSlots.has(i);
+   const label='R'+r.round+' '+slotNames[i]+'（'+(groupNames[m.group]||'不明')+'）'+(m.sourceTheoryNumber?' ← '+m.sourceTheoryNumber:m.new?' 新規':r.round===first?' 開始':' 移動元不明')+(retired?' ／ 次回引退':'');
+   const point=add('circle',{cx:x(r.round),cy:y(i),r:m.new?3.4:2.6,fill:m.new?'#fff':color,stroke:color,'stroke-width':m.new?1.8:1,'class':'lab-parent-flow-point','data-parent-point':r.round+'-'+i});
+   add('title',{},label,point);point.addEventListener('click',()=>{detail.textContent=label;});
+   if(retired){
+    const mark=add('path',{d:'M '+(x(r.round)-4)+' '+(y(i)-4)+' l 8 8 m -8 0 l 8 -8',stroke:'#5b625e','stroke-width':1.5,fill:'none','pointer-events':'none','data-parent-retired':r.round+'-'+i});
+    add('title',{},label,mark);
+   }
+  });
+ }
+ const flow=node('div',null,'lab-parent-flow'),axisBox=node('div',null,'lab-parent-flow-axis'),scroll=node('div',null,'lab-parent-flow-scroll');
+ axisBox.append(axis);scroll.append(svg);scroll.tabIndex=0;scroll.setAttribute('aria-label','親モデル入替グラフ（左右にスクロール）');flow.append(axisBox,scroll);
+ const legend=node('div',null,'lab-chart-legend lab-parent-flow-legend');
+ for(const [key,label] of Object.entries(groupNames)){const item=node('span','━ '+label);item.style.color=RESEARCH_CATEGORY_COLORS[key];legend.append(item);}
+ legend.append(node('span','○ 新規'),node('span','× 引退'));
+ host.append(flow,detail,legend);
+ scroll.scrollLeft=followLatest?scroll.scrollWidth:oldLeft;
+}
 function renderParentPools(d){
  const body=$('lab-parent-pools');body.replaceChildren();
  const plannedStable=d.renewal?.stabilityPolicyPlannedStart===606&&!d.renewal?.stabilityPolicyStart;
@@ -707,6 +772,7 @@ function render(d){
   renderHistory();
  });
  updateSection('parents',d.renewal,()=>renderParentPools(d));
+ updateSection('parentHistory',d.renewal?.parentModelHistory,()=>renderParentHistory(d));
  updateSection('raw',[d.rawRacing,d.periods?.priorHistory,d.publishedAt],()=>renderRawRacing(d));
  refreshActionsState();
 }
@@ -761,3 +827,4 @@ window.addEventListener('resize',()=>{
   renderHistoryChart();renderCategoryDistribution(data);
  });
 },{passive:true});
+

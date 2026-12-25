@@ -32,11 +32,11 @@ class ModelAncestry:
         numbers={tid:f"R{n}-{i:02d}" for i,tid in enumerate(public["specs"],1)}
         models={}
         by_id={}
-        def add(key,parent,tid):
+        def add(key,parent,tid,group=None,role=None):
             if tid in by_id or tid not in numbers:
                 raise ValueError("invalid model ancestry candidate")
-            item=models.setdefault(key,{"parent":parent,"ids":[]})
-            if item["parent"]!=parent:
+            item=models.setdefault(key,{"parent":parent,"ids":[],"group":group,"role":role})
+            if item["parent"]!=parent or (n>=STABILITY_POLICY_START and (item["group"],item["role"])!=(group,role)):
                 raise ValueError("inconsistent parent within model")
             item["ids"].append(tid)
             by_id[tid]=key
@@ -46,14 +46,14 @@ class ModelAncestry:
                 raise ValueError("incomplete ancestry slots")
             # Public plans copy the same model payload for its twelve rules.
             for tid,spec in public["specs"].items():
-                add(fingerprint(spec["model"]),slots[tid]["parentId"],tid)
+                add(fingerprint(spec["model"]),slots[tid]["parentId"],tid,slots[tid].get("modelGroup"),slots[tid].get("modelRole"))
         else:
             plan=read_envelope(self.store/"renewal_sessions"/str(n)/"plan.json.gz")
             if plan["round"]!=n or plan["identity"]!=public["planIdentity"]:
                 raise ValueError("ancestry source plan mismatch")
             for m in plan["layout"]["models"]:
                 for t in m["theories"]:
-                    add(m["modelIdentity"],m["parentId"],t["id"])
+                    add(m["modelIdentity"],m["parentId"],t["id"],m.get("group"),m.get("role"))
         if set(by_id)!=set(numbers) or len(models)!=model_count(n) or any(len(m["ids"])!=12 for m in models.values()):
             raise ValueError("incomplete model ancestry layout")
         result={"models":models,"by_id":by_id,"numbers":numbers,"identity":public["planIdentity"]}
@@ -133,6 +133,43 @@ class ModelAncestry:
         return self.resolve(n,index["by_id"][tid])
 
 
+def parent_history(trace,last):
+    """Compact completed-round slot transitions from the same verified plans.
+
+    Parent IDs are resolved only in the immediately preceding round. A
+    missing archive/ID produces an unknown link, never an invented birth.
+    """
+    result=[]
+    previous=None
+    for n in range(STABILITY_POLICY_START,last+1):
+        try:
+            index=trace.index(n)
+            def ordered(i):
+                return sorted(i["models"],key=lambda k:min(int(i["numbers"][tid].split("-")[1]) for tid in i["models"][k]["ids"]))
+            keys=ordered(index)
+            if len(keys)!=12:
+                raise ValueError("unexpected parent history slot count")
+            models=[]
+            for i,k in enumerate(keys):
+                m=index["models"][k]
+                group=m["group"]
+                if group=="maintain" and m["role"]=="expansion":
+                    group="improve"
+                if group not in ("maintain","improve","cultivate","explore"):
+                    raise ValueError("unknown parent history group")
+                row={"group":group,"sourceSlot":None,"sourceTheoryNumber":None,"new":m["parent"] is None}
+                if previous is not None and m["parent"] in previous["by_id"]:
+                    row["sourceSlot"]=previous["slots"][previous["by_id"][m["parent"]]]
+                    row["sourceTheoryNumber"]=previous["numbers"][m["parent"]]
+                models.append(row)
+            result.append({"round":n,"models":models})
+            previous={**index,"slots":{k:i for i,k in enumerate(keys)}}
+        except (OSError,ValueError,KeyError,TypeError) as error:
+            print("WARNING parent history unavailable",n,type(error).__name__,str(error))
+            previous=None
+    return result
+
+
 def enrich(data,store=STORE):
     renewal=data.get("renewal") or {}
     models=renewal.get("previousModels") or []
@@ -150,3 +187,5 @@ def enrich(data,store=STORE):
             label=None
         row["ancestorTheoryNumber"]=label
     print("MODEL ANCESTRY",n,sum(bool(m["ancestorTheoryNumber"]) for m in models),"/",len(models))
+    renewal["parentModelHistory"]=parent_history(trace,n)
+
