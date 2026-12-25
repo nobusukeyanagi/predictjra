@@ -430,6 +430,9 @@ function renderParentPools(d){
  const evolution=models.filter(e=>e.group==='improve'&&e.role==='evolution');
  const rotation=evolution.length===1;
  const duel=previousCultivationDuel(d.renewal,cultivation);
+ const retained=models.filter(e=>e.group==='maintain');
+ // The evolution and cultivation duties rotate together through the five slots.
+ const evolutionDuel=rotation&&duel&&retained.length===5?retained[cultivation.indexOf(duel)]:null;
  const pools=[
   ['継承',models.filter(e=>e.group==='maintain').slice(0,3)],
   ...(rotation?[['独自・進化',[...models.filter(e=>e.group==='maintain').slice(3,5),...evolution]]]:['coevolution','stability'].includes(d.renewal?.previousModelLayout)||models.filter(e=>e.group==='maintain').length===6?
@@ -463,8 +466,9 @@ function renderParentPools(d){
     number.setAttribute('aria-label',label+' 引退');
    }
    const onDuel=!!e?.theoryNumber&&e===duel;
-   if(onDuel){
-    number.setAttribute('aria-label',(number.getAttribute('aria-label')||label)+' 探索との対決当番');
+   const onEvolutionDuel=!!e?.theoryNumber&&e===evolutionDuel;
+   if(onDuel||onEvolutionDuel){
+    number.setAttribute('aria-label',(number.getAttribute('aria-label')||label)+(onEvolutionDuel?' 進化との対決当番':' 探索との対決当番'));
    }
    let content=number;
    if(e&&Object.hasOwn(e,'ancestorTheoryNumber')){
@@ -474,8 +478,8 @@ function renderParentPools(d){
     content.append(number,ancestor);
    }
    const turnover=Number.isInteger(d.renewal?.turnoverBoundaryStart)&&d.renewal?.previousModelRound>=d.renewal.turnoverBoundaryStart;
-   const selected=turnover&&(e?.group==='maintain'||e?.role==='evolution'||e===cultivation[5]||onDuel);
-   cells.push({content,c:(selected||onDuel)?'lab-parent-duel':null},scoreText(e?.researchScore),scoreText(e?.checkScore));
+   const selected=!rotation&&turnover&&(e?.group==='maintain'||e===cultivation[5]||onDuel);
+   cells.push({content,c:(selected||onDuel||onEvolutionDuel)?'lab-parent-duel':null},scoreText(e?.researchScore),scoreText(e?.checkScore));
   }
   row(body,cells);
  }
