@@ -354,7 +354,7 @@ function renderParentHistory(d){
  const history=(d.renewal?.parentModelHistory||[]).filter(r=>Number.isInteger(r.round)&&r.round>=606&&r.models?.length===12).sort((a,b)=>a.round-b.round);
  host.hidden=!history.length;
  if(!history.length)return;
- const first=606,last=history.at(-1).round,step=18,left=4,right=22,height=270;
+ const first=606,last=history.at(-1).round,step=22,left=4,right=22,height=270;
  const width=Math.max(100,left+(last-first)*step+right);
  const x=n=>left+(n-first)*step,y=i=>16+i*20,half=4;
  const slotNames=['継承1','継承2','継承3','独自1','独自2','独自3','育成A','育成B','育成C','育成D','育成E','探索'];
