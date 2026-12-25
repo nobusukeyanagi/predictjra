@@ -1,6 +1,5 @@
 name: 10 第3～第5弾高速化 組み合わせ検証
-# Historical display name retained until the protected workflow contract can be updated.
-# The active job below is the isolated phase 6 benchmark.
+# Isolated phase 7: verify cache identity and raw-score equivalence only.
 on:
   workflow_dispatch:
   push:
@@ -10,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: predictjra-phase6-r682-verification
+  group: predictjra-phase7-scoped-raw-verification
   cancel-in-progress: false
 env:
   OMP_NUM_THREADS: '2'
@@ -18,9 +17,7 @@ env:
   MKL_NUM_THREADS: '2'
 jobs:
   verify:
-    name: 第6弾 R682 全期間コンテキスト再利用検証
-    # The normal research chain did not emit an eligible workflow_run event.
-    # A path-scoped push or manual dispatch explicitly starts this experiment.
+    name: 第7弾 研究入力範囲キャッシュ隔離検証
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -28,36 +25,19 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - name: Require the completed R682 fixture
-        run: |
-          test "$(jq -er .round data/history_cache/continuous_lab/state.json)" -gt 682
-          test -f data/history_cache/continuous_lab/rounds/682/report.json
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13.18'
           cache: pip
       - run: python -m pip install -r requirements.txt
-      - name: Compute exact compatible cache prefix
-        id: scope
+      - name: Verify exact-input scope invalidation
+        run: python .github/renewal-speedup/phase7/test_scoped_raw.py
+      - name: Compare completed rounds and independently computed scores
         env:
           PYTHONPATH: scripts
-          RUNNER_OS_NAME: ${{ runner.os }}
-        run: |
-          runtime="$(python -c 'from pathlib import Path; from core.research_runtime import identity; from core.renewal_layout import fingerprint; print(fingerprint(identity(Path.cwd())))')"
-          echo "prefix=renewal-generation-v1-$RUNNER_OS_NAME-$runtime-" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v5
-        continue-on-error: true
-        with:
-          path: .ci-renewal-cache/generation
-          key: ${{ steps.scope.outputs.prefix }}51517060996-1
-          restore-keys: ${{ steps.scope.outputs.prefix }}
-      - name: Compare baseline and candidate exact R682 prediction vectors
-        env:
-          PYTHONPATH: scripts
-        run: |
-          python .github/renewal-speedup/phase6/verify.py "$PWD/.ci-renewal-cache/generation" "$RUNNER_TEMP/phase6-work" "$RUNNER_TEMP/phase6-report.json"
+        run: python -u .github/renewal-speedup/phase7/verify.py "$RUNNER_TEMP/phase7-report.json"
       - uses: actions/upload-artifact@v7
         with:
-          name: phase6-r682-comparison
-          path: ${{ runner.temp }}/phase6-report.json
+          name: phase7-scoped-raw-comparison
+          path: ${{ runner.temp }}/phase7-report.json
           if-no-files-found: error
