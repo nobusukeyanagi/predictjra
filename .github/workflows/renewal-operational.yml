@@ -531,7 +531,12 @@ jobs:
           fi
           publication=$!
           next=0
-          if [[ "$(python scripts/renewal_operational.py active)" == true ]]; then
+          if [[ "$(python scripts/renewal_operational.py active)" == true ]] || \
+             jq -e --slurpfile state data/history_cache/continuous_lab/state.json \
+               '.pauseAfterRound == 727 and .renewalEvolutionStagedStartRound == 728 and $state[0].round == 728' \
+               scripts/research_maintenance.json >/dev/null; then
+            # A staged R728 cutover needs one serialized prepare run even
+            # though the R727 maintenance hold deliberately blocks research.
             gh workflow run renewal-operational.yml --ref main &
             next=$!
           fi
