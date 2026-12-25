@@ -128,11 +128,15 @@
 .lab-cycle-categories.lab-cycle-renewal{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media(max-width:640px){.lab-cycle-categories.lab-cycle-renewal{grid-template-columns:repeat(2,minmax(0,1fr))}.lab-cycle-renewal .lab-policy-block{padding-inline:4px}}
 
-/* Numbering matrix: shared table design, no category-specific colors. */
+/* Numbering matrix: category colors match the model evaluation charts. */
 .lab-theory-matrix-wrap{margin:8px 0 12px}
 .lab-scroll .lab-theory-matrix{table-layout:fixed;min-width:var(--lab-table-min-width)}
 .lab-theory-matrix col{width:calc(100% / 13)}
 .lab-scroll .lab-theory-matrix :is(th,td){padding-inline:3px;white-space:normal;overflow-wrap:anywhere;vertical-align:middle;font-variant-numeric:tabular-nums}
+.lab-theory-matrix thead th[data-model-group="maintain"]{background:#218477}
+.lab-theory-matrix thead th[data-model-group="improve"]{background:#465CB5}
+.lab-theory-matrix thead th[data-model-group="cultivate"]{background:#A34E85}
+.lab-theory-matrix thead th[data-model-group="explore"]{background:#B58A24;color:var(--ink)}
 .lab-scroll .lab-theory-matrix tbody th{background:var(--surface);color:var(--ink);font-weight:700}
 .lab-scroll .lab-theory-matrix tbody td{font-weight:400}
 

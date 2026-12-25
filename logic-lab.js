@@ -579,8 +579,8 @@ function renderPolicy(d){
   const cards=[['継承36理論',stablePolicy?'安定性モデルを維持':'高評価・安定性モデルを維持','3モデル × 12ルール'],[stablePolicy?'独自36理論':'進化36理論','独自性モデルを維持','3モデル × 12ルール'],['育成60理論','新興系統を改良','5モデル × 12ルール'],['探索12理論','新規・派生モデルを生成','1モデル × 12ルール']];
   modelCounts.replaceChildren(...cards.map(([title,desc,count])=>{const box=node('div',null,'lab-policy-block');box.dataset.cycle='current';const span=node('span');span.append(document.createTextNode(desc),node('br'),document.createTextNode(count));box.append(node('strong',title,'lab-cycle-count'),span);return box;}));
   const top=node('tr');
-  for(const [label,colspan] of [['ルール',1],['継承モデル',3],[stablePolicy?'独自モデル':'進化モデル',3],['育成モデル',5],['探索モデル',1]]){
-   const th=node('th',label);th.colSpan=colspan;th.scope=colspan>1?'colgroup':'col';top.append(th);
+  for(const [label,colspan,group] of [['ルール',1],['継承',3,'maintain'],[stablePolicy?'独自':'進化',3,'improve'],['育成',5,'cultivate'],['探索',1,'explore']]){
+   const th=node('th',label);th.colSpan=colspan;th.scope=colspan>1?'colgroup':'col';if(group)th.dataset.modelGroup=group;top.append(th);
   }
   matrix.tHead.replaceChildren(top);
   const labels=stablePolicy&&Number.isInteger(d.renewal?.ruleOrderStart)?['共通進化1','共通進化2','共通進化3','固有進化1','固有進化2','固有進化3','共通探索1','共通探索2','共通探索3','固有探索1','固有探索2','固有探索3']:stablePolicy?['固有進化1','固有進化2','固有進化3','共通進化4','共通進化5','共通進化6','固有探索1','固有探索2','固有探索3','共通探索4','共通探索5','共通探索6']:['固有継承1','固有進化1','固有進化2','固有進化3','共通進化4','共通進化5','固有探索1','固有探索2','固有探索3','共通探索4','共通探索5','共通探索6'];
