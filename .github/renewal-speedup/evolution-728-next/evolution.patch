@@ -1,0 +1,861 @@
+diff --git a/.github/pages/candidate_lineage.py b/.github/pages/candidate_lineage.py
+index 371f11f..1943a38 100644
+--- a/.github/pages/candidate_lineage.py
++++ b/.github/pages/candidate_lineage.py
+@@ -6,7 +6,7 @@ from core.renewal_layout import GROUPS,ROLES,heat_for_round,fingerprint,model_co
+ from core.renewal_cultivation import cultivation_sources as fixed_sources,coevolution_sources,turnover_result
+ from public_identifiers import theory_label
+ from parent_rule_display import cultivation_sources,COEVOLUTION_LAYOUT
+-from core.renewal_layout import COEVOLUTION_LAYOUTS,STABILITY_LAYOUT,TURNOVER_BOUNDARY_START,coevolution_rule_label
++from core.renewal_layout import COEVOLUTION_LAYOUTS,STABILITY_LAYOUT,TURNOVER_BOUNDARY_START,EVOLUTION_START,coevolution_rule_label
+ from core.renewal_rule_public_v2 import candidate_slots
+ from build_lab_dashboard import theory_numbers, category_check_medians
+ 
+@@ -34,9 +34,14 @@ def coevolution_meta(plan,public,previous,previous_public):
+         raise ValueError("wrong preceding boundary")
+     retained={p["id"] for group in plan["parents"].values() for p in group}
+     turnover=n>TURNOVER_BOUNDARY_START
+-    choices=(turnover_result(n-1,plan["parents"],previous["ranked"])[0]
+-             if turnover else coevolution_sources(n,plan["parents"],previous["ranked"]))
+-    if turnover and ([m["group"] for m in layout["models"]]!=["maintain"]*6+["cultivate"]*5+["explore"]
++    if n==EVOLUTION_START:
++        from core.renewal_cultivation import evolution_cutover
++        expected_parents,choices,_=evolution_cutover(previous["parents"],previous["ranked"])
++        if plan["parents"]!=expected_parents:raise ValueError("wrong cutover retained parents")
++    else:
++        choices=(turnover_result(n-1,plan["parents"],previous["ranked"])[0]
++                 if turnover else coevolution_sources(n,plan["parents"],previous["ranked"]))
++    if turnover and ([m["group"] for m in layout["models"]]!=(["maintain"]*5+["improve"] if n>=EVOLUTION_START else ["maintain"]*6)+["cultivate"]*5+["explore"]
+                      or [m["role"] for m in layout["models"][6:11]]!=list(choices)):
+         raise ValueError("invalid turnover model allocation")
+     cultivated={r["id"] for r in choices.values()}
+@@ -48,6 +53,12 @@ def coevolution_meta(plan,public,previous,previous_public):
+         if group=="maintain":
+             if origin!="retained" or pid!=plan["parents"][role][m["parentSlot"]]["id"]:
+                 raise ValueError("wrong retained source")
++        elif group=="improve" and n>=EVOLUTION_START:
++            from core.renewal_cultivation import evolution_duty
++            duty=evolution_duty(n)
++            source=[p for r in ROLES for p in plan["parents"][r]][duty]
++            if origin!="evolution" or role!="evolution" or m["parentSlot"]!=duty or pid!=source["id"]:
++                raise ValueError("wrong scheduled evolution source")
+         elif group=="cultivate":
+             if origin!="cultivation" or role not in choices or pid!=choices[role]["id"]:
+                 raise ValueError("wrong cultivation source")
+@@ -81,10 +92,11 @@ def display_history_medians(data,store):
+         public=read(folder/"plan.json")
+         slots=candidate_slots(public)
+         report=read(folder/"report.json")
+-        categories={key:("improve" if slot["modelGroup"]=="maintain" and slot["modelRole"]=="expansion" else slot["modelGroup"])
++        categories={key:("improve" if slot["modelGroup"]=="maintain" and slot["modelRole"]=="expansion" else "evolution" if slot["modelRole"]=="evolution" and n>=EVOLUTION_START else slot["modelGroup"])
+                     for key,slot in slots.items()}
+-        counts={key:list(categories.values()).count(key) for key in ("maintain","improve","cultivate","explore")}
+-        if counts["maintain"]!=36 or counts["improve"]!=36 or len(categories)!=144:
++        groups=("maintain","improve","cultivate","explore","evolution") if n>=EVOLUTION_START else ("maintain","improve","cultivate","explore")
++        counts={key:list(categories.values()).count(key) for key in groups}
++        if counts["maintain"]!=36 or counts["improve"]!=(24 if n>=EVOLUTION_START else 36) or (n>=EVOLUTION_START and counts["evolution"]!=12) or len(categories)!=144:
+             raise ValueError("invalid coevolution display categories")
+         display_report={**report,"ranked":[{**row,"category":categories[row["id"]]} for row in report["ranked"]]}
+         h["displayCategoryCheckMedians"]=category_check_medians(display_report,{**public,"categoryCounts":counts,"categories":categories})
+diff --git a/.github/pages/model_ancestry.py b/.github/pages/model_ancestry.py
+index 6d01f2d..0a06a4f 100644
+--- a/.github/pages/model_ancestry.py
++++ b/.github/pages/model_ancestry.py
+@@ -155,7 +155,8 @@ def parent_history(trace,last):
+                 group=m["group"]
+                 if group=="maintain" and m["role"]=="expansion":
+                     group="improve"
+-                if group not in ("maintain","improve","cultivate","explore"):
++                if group=="improve" and m["role"]=="evolution":group="evolution"
++                if group not in ("maintain","improve","cultivate","explore","evolution"):
+                     raise ValueError("unknown parent history group")
+                 row={"group":group,"sourceSlot":None,"sourceTheoryNumber":None,"new":m["parent"] is None}
+                 if previous is not None and m["parent"] in previous["by_id"]:
+diff --git a/.github/pages/parent_rule_display.py b/.github/pages/parent_rule_display.py
+index 72e1b47..2d93ace 100644
+--- a/.github/pages/parent_rule_display.py
++++ b/.github/pages/parent_rule_display.py
+@@ -150,12 +150,15 @@ def previous_models(plan,boundary,sources,*,stable=False,pending=False):
+                      "status":status,"nextGroup":target})
+     return rows
+ 
+-from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START
++from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START, EVOLUTION_START
+ 
+ def annotate_coevolution(renewal,n,plan,boundary,store):
+     """Use the real next selection, including R600→R601's six-parent migration."""
+     parents=boundary["parents"]
+     stable=boundary.get("layoutVersion")==STABILITY_LAYOUT
++    if n+1==EVOLUTION_START:
++        from core.renewal_cultivation import evolution_cutover
++        parents,cutover_choices,_=evolution_cutover(parents,boundary["ranked"])
+     active_path=store/"renewal_sessions"/str(n+1)/"plan.json.gz"
+     pending=n==TURNOVER_BOUNDARY_START and not active_path.exists()
+     if active_path.exists():
+@@ -168,12 +171,12 @@ def annotate_coevolution(renewal,n,plan,boundary,store):
+         stable=active["layout"]["version"]==STABILITY_LAYOUT
+     elif n<601:
+         raise ValueError("R601 display requires a real frozen migration plan")
+-    if {r:len(parents[r]) for r in ROLES}!={"score":1,"stability":2,"expansion":3}:
++    if {r:len(parents[r]) for r in ROLES}!={"score":1,"stability":2,"expansion":2 if n+1>=EVOLUTION_START else 3}:
+         raise ValueError("incomplete six-parent selection")
+     if n>=TURNOVER_BOUNDARY_START:
+         if renewal.get("turnoverBoundaryStart")!=TURNOVER_BOUNDARY_START or renewal.get("selectionTransitionPending")!=pending:
+             raise ValueError("incorrect turnover display state")
+-        choices={} if pending else turnover_result(n,parents,boundary["ranked"])[0]
++        choices={} if pending else cutover_choices if n+1==EVOLUTION_START else turnover_result(n,parents,boundary["ranked"])[0]
+     else:
+         choices=coevolution_sources(n+1,parents,boundary["ranked"],stable=stable)
+     expected=previous_models(plan,{**boundary,"parents":parents},choices,stable=stable,pending=pending)
+@@ -191,8 +194,13 @@ def annotate_coevolution(renewal,n,plan,boundary,store):
+         for row in rows:row["changed"]=row["modelId"] not in old
+     if n>=601:
+         prior=read_envelope(store/"renewal_sessions"/str(n-1)/"boundary.json.gz")
+-        prior_sources=(turnover_result(n-1,plan["parents"],prior["ranked"])[0]
+-                       if n>TURNOVER_BOUNDARY_START else coevolution_sources(n,plan["parents"],prior["ranked"]))
++        if n==EVOLUTION_START:
++            from core.renewal_cultivation import evolution_cutover
++            expected_parents,prior_sources,_=evolution_cutover(prior["parents"],prior["ranked"])
++            if plan["parents"]!=expected_parents:raise ValueError("completed evolution cutover parent mismatch")
++        else:
++            prior_sources=(turnover_result(n-1,plan["parents"],prior["ranked"])[0]
++                           if n>TURNOVER_BOUNDARY_START else coevolution_sources(n,plan["parents"],prior["ranked"]))
+         actual={m["role"]:m["parentId"] for m in plan["layout"]["models"] if m["group"]=="cultivate"}
+         if actual!={r:e["id"] for r,e in prior_sources.items()}:
+             raise ValueError("completed coevolution cultivation lineage mismatch")
+diff --git a/logic-lab.css b/logic-lab.css
+index 2532706..d2ed6eb 100644
+--- a/logic-lab.css
++++ b/logic-lab.css
+@@ -155,3 +155,8 @@
+ .lab-parent-flow svg{display:block}
+ .lab-parent-flow-scroll svg{max-width:none}
+ .lab-parent-flow-legend{margin-bottom:12px}
++
++
++.lab-theory-matrix thead th[data-model-group="evolution"]{background:#3268B4;color:#fff}
++.lab-cycle-categories.lab-cycle-rotation{grid-template-columns:repeat(5,minmax(0,1fr))}
++@media(max-width:640px){.lab-cycle-categories.lab-cycle-rotation{grid-template-columns:repeat(2,minmax(0,1fr))}}
+diff --git a/logic-lab.html b/logic-lab.html
+index 5261509..7c05bde 100644
+--- a/logic-lab.html
++++ b/logic-lab.html
+@@ -11,8 +11,8 @@
+   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+ <title>YANAGI SYSTEM FOR JRA</title>
+ <link rel="stylesheet" href="./styles.css?v=20261215-footer-center">
+-<link rel="stylesheet" href="./logic-lab.css?v=parent-history-compact-axis">
+-<script src="./logic-lab.js?v=parent-history-wider-rounds" defer></script>
++<link rel="stylesheet" href="./logic-lab.css?v=evolution-728">
++<script src="./logic-lab.js?v=evolution-728" defer></script>
+ </head>
+ <body>
+ <main class="page-shell lab-shell">
+@@ -189,7 +189,7 @@
+ <dt>固有探索3ルール</dt><dd>モデルの構造を考慮しながら新規生成する。</dd>
+ </dl>
+ <p>完全新規モデルの固有進化は、前回共通ルールの安定評価上位3ルールを生成元とする。新しいルールの設定が前回と重複しないこと、同じモデル内で予想が完全一致しないことを確認する。各年10%の抽出レースで差を確認し、差がない場合は全研究レースで確認する。</p>
+-<p><strong>理論番号</strong>継承1～36、独自37～72、育成73～132、探索133～144。育成の空き枠は探索に使用する。</p>
++<p id="lab-policy-numbering-stability"><strong>理論番号</strong>継承1～36、独自37～72、育成73～132、探索133～144。育成の空き枠は探索に使用する。</p>
+ </div>
+ <div class="lab-scroll lab-theory-matrix-wrap">
+ <table class="lab-theory-matrix" id="lab-theory-matrix" aria-label="12モデルと12ルールの組合せによる144理論の番号">
+@@ -329,6 +329,9 @@ R601をAとする5ラウンド周期で毎回1枠と探索モデルの最高研
+ <p id="lab-policy-history-stability" data-policy-round="606" hidden><strong>R606　安定評価を中心とする選定・固有共通ルールの再編</strong>
+ 継承3モデルを安定評価で選出し、独自3モデルを安定評価×独自率で逐次選出する。固有6・共通6ルールを毎回生成する方式とした。<span class="lab-history-effect">研究期間内での安定性を重視し、特定年への過度な偏りを抑えながら改良・探索を続けることを期待した。</span></p>
+ 
++<p id="lab-policy-history-evolution" data-policy-round="728" hidden><strong>R728　支配下モデルの進化枠を新設</strong>
++継承3・独自2・進化1・育成5・探索1の計12モデルとした。進化の対決当番と育成A～Eの周期を揃え、進化は当番の支配下モデルとの対決を経て支配下選考に参加する。<span class="lab-history-effect">支配下モデルの継続的な改良機会を確保しながら、新規系統の探索を続けることを期待した。</span></p>
++
+ </section>
+ </div>
+ </main>
+diff --git a/logic-lab.js b/logic-lab.js
+index dcc4fe6..ba5298e 100644
+--- a/logic-lab.js
++++ b/logic-lab.js
+@@ -56,13 +56,14 @@ const CHART_COLORS={teal:'#218477',blue:'#3268B4',purple:'#975589',indigo:'#465C
+ const RESEARCH_GROUPS=[['selection-evolve','既存進化',CHART_COLORS.teal],['selection-explore','既存探索',CHART_COLORS.indigo],['index-evolve','拡張進化',CHART_COLORS.magenta],['index-explore','拡張探索',CHART_COLORS.ochre]];
+ const RENEWAL_GROUPS=[['maintain','継承',CHART_COLORS.teal],['improve','進化',CHART_COLORS.indigo],['explore','探索',CHART_COLORS.magenta]];
+ const ALLOCATION_GROUPS=[...RENEWAL_GROUPS.slice(0,2),['cultivate','育成',CHART_COLORS.magenta],['explore','探索',CHART_COLORS.ochre]];
+-const ALL_RESEARCH_GROUPS=[...RESEARCH_GROUPS,...ALLOCATION_GROUPS];
++const DISPLAY_GROUPS=[...ALLOCATION_GROUPS.slice(0,2),['evolution','進化',CHART_COLORS.blue],...ALLOCATION_GROUPS.slice(2)];
++const ALL_RESEARCH_GROUPS=[...RESEARCH_GROUPS,...DISPLAY_GROUPS];
+ const RESEARCH_CATEGORY_LABELS=Object.fromEntries(ALL_RESEARCH_GROUPS.map(([key,label])=>[key,label]));
+ const RESEARCH_CATEGORY_COLORS=Object.fromEntries(ALL_RESEARCH_GROUPS.map(([key,,color])=>[key,color]));
+-const displayModelGroup=c=>{const key=c.modelGroup||c.category;return c.ruleScope&&key==='maintain'&&c.modelRole==='expansion'?'improve':key;};
++const displayModelGroup=c=>{const key=c.modelGroup||c.category;return key==='improve'&&c.modelRole==='evolution'?'evolution':c.ruleScope&&key==='maintain'&&c.modelRole==='expansion'?'improve':key;};
+ const stableModel=c=>Number((c.theoryNumber||'').match(/^R(\d+)-/)?.[1])>=606;
+ const modelLabel=c=>stableModel(c)&&displayModelGroup(c)==='improve'?'独自':RESEARCH_CATEGORY_LABELS[displayModelGroup(c)];
+-const groupsFor=d=>{const rows=d?.comparison?.candidates||[];return rows.some(c=>c.ruleLabel||c.category==='cultivate')?ALLOCATION_GROUPS.filter(([key])=>rows.some(c=>displayModelGroup(c)===key)).map(([key,label,color])=>[key,key==='improve'&&rows.some(stableModel)?'独自':label,color]):rows.some(c=>RENEWAL_GROUPS.some(([key])=>key===displayModelGroup(c)))?RENEWAL_GROUPS:RESEARCH_GROUPS;};
++const groupsFor=d=>{const rows=d?.comparison?.candidates||[];return rows.some(c=>c.ruleLabel||c.category==='cultivate')?DISPLAY_GROUPS.filter(([key])=>rows.some(c=>displayModelGroup(c)===key)).map(([key,label,color])=>[key,key==='improve'&&rows.some(stableModel)?'独自':label,color]):rows.some(c=>RENEWAL_GROUPS.some(([key])=>key===displayModelGroup(c)))?RENEWAL_GROUPS:RESEARCH_GROUPS;};
+ let data=null,showAll=false,historyMode=0,busy=false,distributionMetric='research';
+ function kpi(label,value){const div=node('div',null,'lab-kpi');div.append(node('span',label),node('strong',value));return div;}
+ const CANDIDATE_ROLE_LABELS={score:'高評価',stability:'安定性',expansion:'独自性'};
+@@ -97,7 +98,7 @@ function compareCandidateEntries(a,b,metric=distributionMetric){
+ }
+ function candidateCell(c,value,column){
+  if(column===8){
+-  const label=node('span',value??'―'),color=(c.ruleLabel?ALLOCATION_GROUPS:RENEWAL_GROUPS).find(([key])=>key===displayModelGroup(c))?.[2]||RESEARCH_CATEGORY_COLORS[displayModelGroup(c)];
++  const label=node('span',value??'―'),color=(c.ruleLabel?DISPLAY_GROUPS:RENEWAL_GROUPS).find(([key])=>key===displayModelGroup(c))?.[2]||RESEARCH_CATEGORY_COLORS[displayModelGroup(c)];
+   if(color)label.style.color=color;
+   return {content:label};
+  }
+@@ -357,15 +358,16 @@ function renderParentHistory(d){
+  const first=606,last=history.at(-1).round,step=22,left=4,right=22,height=270;
+  const width=Math.max(100,left+(last-first)*step+right);
+  const x=n=>left+(n-first)*step,y=i=>16+i*20,half=4;
+- const slotNames=['継承1','継承2','継承3','独自1','独自2','独自3','育成A','育成B','育成C','育成D','育成E','探索'];
+- const groupNames={maintain:'継承',improve:'独自',cultivate:'育成',explore:'探索'};
++ const rotation=last>=728;
++ const slotNames=['継承1','継承2','継承3','独自1','独自2',rotation?'進化':'独自3','育成A','育成B','育成C','育成D','育成E','探索'];
++ const groupNames={maintain:'継承',improve:'独自',...(rotation?{evolution:'進化'}:{}),cultivate:'育成',explore:'探索'};
+  const lookup=new Map(history.map(r=>[r.round,r]));
+  const {svg,add}=svgChart(width,height,'R606からR'+last+'までの親モデル入替の変遷');
+  svg.setAttribute('width',width);svg.setAttribute('height',height);
+  const {svg:axis,add:axisAdd}=svgChart(38,height,'モデル枠');
+  axis.setAttribute('width',38);axis.setAttribute('height',height);axis.setAttribute('preserveAspectRatio','none');
+  for(let i=0;i<12;i++){
+-  const color=RESEARCH_CATEGORY_COLORS[i<3?'maintain':i<6?'improve':i<11?'cultivate':'explore'];
++  const color=RESEARCH_CATEGORY_COLORS[i<3?'maintain':rotation&&i===5?'evolution':i<6?'improve':i<11?'cultivate':'explore'];
+   axisAdd('text',{x:0,y:y(i)+4,'text-anchor':'start','font-size':12,fill:color},slotNames[i]);
+   add('line',{x1:0,x2:width,y1:y(i),y2:y(i),stroke:'#e1e5e2','stroke-width':1});
+  }
+@@ -413,10 +415,12 @@ function renderParentPools(d){
+  $('lab-parent-planned-note').textContent=plannedStable?'R605の確定結果（旧方式）。R606の親モデルは新方式の計画確定後に表示する。':'R600の確定結果（旧方式）。新方式の親モデルはR601の計画確定後に表示する。';
+  const models=d.renewal?.previousModels||[];
+  const cultivation=models.filter(e=>e.group==='cultivate'||e.group==='explore');
++ const evolution=models.filter(e=>e.group==='improve'&&e.role==='evolution');
++ const rotation=evolution.length===1;
+  const duel=previousCultivationDuel(d.renewal,cultivation);
+  const pools=[
+   ['継承',models.filter(e=>e.group==='maintain').slice(0,3)],
+-  ...(['coevolution','stability'].includes(d.renewal?.previousModelLayout)||models.filter(e=>e.group==='maintain').length===6?
++  ...(rotation?[['独自・進化',[...models.filter(e=>e.group==='maintain').slice(3,5),...evolution]]]:['coevolution','stability'].includes(d.renewal?.previousModelLayout)||models.filter(e=>e.group==='maintain').length===6?
+    [[d.renewal?.previousModelLayout==='stability'?'独自':'進化',models.filter(e=>e.group==='maintain').slice(3,6)]]:
+    [['進化',models.filter(e=>e.group==='improve')]]),
+   ['育成・探索',cultivation.slice(0,3)],
+@@ -426,7 +430,7 @@ function renderParentPools(d){
+   const category=node('span');
+   for(const [i,label] of kind.split('・').entries()){
+    if(i)category.append(document.createTextNode('・'));
+-   const word=node('span',label),color=ALLOCATION_GROUPS.find(([,name])=>name===(label==='独自'?'進化':label))?.[2];
++   const word=node('span',label),color=rotation&&label==='進化'?CHART_COLORS.blue:ALLOCATION_GROUPS.find(([,name])=>name===(label==='独自'?'進化':label))?.[2];
+    if(color)word.style.color=color;
+    category.append(word);
+   }
+@@ -458,7 +462,7 @@ function renderParentPools(d){
+     content.append(number,ancestor);
+    }
+    const turnover=Number.isInteger(d.renewal?.turnoverBoundaryStart)&&d.renewal?.previousModelRound>=d.renewal.turnoverBoundaryStart;
+-   const selected=turnover&&(e?.group==='maintain'||e===cultivation[5]||onDuel);
++   const selected=turnover&&(e?.group==='maintain'||e?.role==='evolution'||e===cultivation[5]||onDuel);
+    cells.push({content,c:(selected||onDuel)?'lab-parent-duel':null},scoreText(e?.researchScore),scoreText(e?.checkScore));
+   }
+   row(body,cells);
+@@ -631,6 +635,7 @@ function renderPolicy(d){
+  const actualStable=d.renewal?.stabilityPolicyStart===606,stablePolicy=actualStable||d.renewal?.stabilityPolicyPlannedStart===606;
+  const plannedCoevolution=d.renewal?.coevolutionPlannedStart===601&&!actualCoevolution;
+  const coevolution=actualCoevolution||plannedCoevolution;
++ const rotation=actualStable&&d.renewal?.evolutionStart===728;
+  $('lab-policy-planned-note').hidden=!(plannedCoevolution||(stablePolicy&&!actualStable));
+  $('lab-policy-planned-note').textContent=stablePolicy&&!actualStable?'R606から適用予定':'R601から適用予定';
+  const modelCounts=$('lab-policy-model-counts'),matrix=$('lab-theory-matrix');
+@@ -638,11 +643,12 @@ function renderPolicy(d){
+  oldMatrixHeader??=matrix.tHead.innerHTML;
+  oldMatrixLabels??=[...matrix.querySelectorAll('.lab-matrix-role-cell')].map(e=>e.textContent);
+  modelCounts.classList.toggle('lab-cycle-coevolution',coevolution);
++ modelCounts.classList.toggle('lab-cycle-rotation',rotation);
+  if(coevolution){
+-  const cards=[['継承36理論',stablePolicy?'安定性モデルを維持':'高評価・安定性モデルを維持','3モデル × 12ルール'],[stablePolicy?'独自36理論':'進化36理論','独自性モデルを維持','3モデル × 12ルール'],['育成60理論','新興系統を改良','5モデル × 12ルール'],['探索12理論','新規・派生モデルを生成','1モデル × 12ルール']];
++  const cards=rotation?[['継承36理論','安定性モデルを維持','3モデル × 12ルール'],['独自24理論','独自性モデルを維持','2モデル × 12ルール'],['進化12理論','当番の支配下モデルを改良','1モデル × 12ルール'],['育成60理論','新興系統を改良','5モデル × 12ルール'],['探索12理論','完全新規モデルを生成','1モデル × 12ルール']]:[['継承36理論',stablePolicy?'安定性モデルを維持':'高評価・安定性モデルを維持','3モデル × 12ルール'],[stablePolicy?'独自36理論':'進化36理論','独自性モデルを維持','3モデル × 12ルール'],['育成60理論','新興系統を改良','5モデル × 12ルール'],['探索12理論','新規・派生モデルを生成','1モデル × 12ルール']];
+   modelCounts.replaceChildren(...cards.map(([title,desc,count])=>{const box=node('div',null,'lab-policy-block');box.dataset.cycle='current';const span=node('span');span.append(document.createTextNode(desc),node('br'),document.createTextNode(count));box.append(node('strong',title,'lab-cycle-count'),span);return box;}));
+   const top=node('tr');
+-  for(const [label,colspan,group] of [['ルール',1],['継承',3,'maintain'],[stablePolicy?'独自':'進化',3,'improve'],['育成',5,'cultivate'],['探索',1,'explore']]){
++  for(const [label,colspan,group] of [['ルール',1],['継承',3,'maintain'],[stablePolicy?'独自':'進化',rotation?2:3,'improve'],...(rotation?[['進化',1,'evolution']]:[]),['育成',5,'cultivate'],['探索',1,'explore']]){
+    const th=node('th',label);th.colSpan=colspan;th.scope=colspan>1?'colgroup':'col';if(group)th.dataset.modelGroup=group;top.append(th);
+   }
+   matrix.tHead.replaceChildren(top);
+@@ -660,6 +666,7 @@ function renderPolicy(d){
+  $('lab-policy-cultivation-coevolution').hidden=!coevolution;
+  $('lab-policy-history-coevolution').hidden=!actualCoevolution;
+  $('lab-policy-history-stability').hidden=!actualStable;
++ $('lab-policy-history-evolution').hidden=!rotation;
+  $('lab-policy-high-label').hidden=stablePolicy; $('lab-policy-high-desc').hidden=stablePolicy;
+  $('lab-history-originality-heading').textContent=actualStable?'独自中央値':'進化中央値';
+  for(const el of document.querySelectorAll('[data-single-text]')){
+@@ -715,6 +722,15 @@ function renderPolicy(d){
+     $(id).replaceChildren(node('strong',heading),document.createTextNode(' '+body));
+   }
+  }
++ if(rotation){
++  detail.replaceChildren(document.createTextNode('継承3・独自2・進化1'),node('br'),document.createTextNode('固有6・共通6ルール'));
++  $('lab-policy-parent-selection').textContent='進化モデルは当番の継承・独自モデルと安定評価で直接対決し、厳密に上回れば入れ替わる。同点は現モデルを維持し、敗者は引退する。対決後の支配下5モデルと育成当番1モデルから、安定評価上位3モデルを継承、続いて安定評価×独自率で独自2モデルを逐次選出する。判定評価は選定に用いない。';
++  $('lab-policy-model-originality').textContent=$('lab-policy-model-originality').textContent.replace('独自の3枠','独自の2枠');
++  for(const [id,heading,body] of [['lab-policy-model-generation-stability','モデルの生成','継承3・独自2モデルは構造を維持する。進化1モデルは継承1・継承2・継承3・独自1・独自2の順で当番モデルを改良する。育成5モデルはそれぞれ前回の系統を改良し、探索1モデルは完全新規生成する。'],['lab-policy-cultivation-stability','育成モデルの入替','進化と育成当番A～Eは同じ5ラウンド周期とする。支配下選考の選外1モデルと探索1モデルを安定評価で比較し、探索が厳密に上回れば探索を、同点以下なら選外モデルを当番育成枠に編入する。敗者は引退し、他の4枠は継続する。']]){
++   $(id).replaceChildren(node('strong',heading),document.createTextNode(' '+body));
++  }
++ }
++ $('lab-policy-numbering-stability').replaceChildren(node('strong','理論番号'),document.createTextNode(rotation?'継承1～36、独自37～60、進化61～72、育成73～132、探索133～144。':'継承1～36、独自37～72、育成73～132、探索133～144。育成の空き枠は探索に使用する。'));
+  $('lab-policy-model-generation-stability').hidden=!stablePolicy;
+  $('lab-policy-model-generation-coevolution').hidden=!coevolution||stablePolicy;
+  $('lab-policy-cultivation-stability').hidden=!stablePolicy;
+diff --git a/scripts/build_lab_dashboard.py b/scripts/build_lab_dashboard.py
+index 1e49c42..50c0383 100644
+--- a/scripts/build_lab_dashboard.py
++++ b/scripts/build_lab_dashboard.py
+@@ -302,7 +302,7 @@ def round_timing(state, number, current_plan, current_round, history_durations=N
+     return result
+ 
+ 
+-from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START, RULE_ORDER_START, TURNOVER_BOUNDARY_START
++from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START, RULE_ORDER_START, TURNOVER_BOUNDARY_START, EVOLUTION_START
+ 
+ def previous_models(boundary,parents,choices,numbers,*,stable=False,pending=False):
+     """Exact prior-round representatives, in immutable model-slot order.
+@@ -569,6 +569,12 @@ def build():
+             if active_plan["layout"]["version"] not in COEVOLUTION_LAYOUTS:
+                 raise ValueError("coevolution cannot revert")
+             p=active_plan["parents"]
++        rotation=current>=EVOLUTION_START and coevolution
++        if rotation and current==EVOLUTION_START:
++            from core.renewal_cultivation import evolution_cutover
++            migrated,cutover_choices,_=evolution_cutover(boundary["parents"],boundary["ranked"])
++            if active_plan is not None and p!=migrated:raise ValueError("invalid public evolution cutover")
++            p=migrated
+         single_start=readiness.get("renewalSingleHeatStartRound")
+         single=type(single_start) is int and current>=single_start
+         if single:
+@@ -577,7 +583,7 @@ def build():
+                 if current!=single_start or rule_state["heats"]["A"]["round"]!=279:raise ValueError("invalid public migration boundary")
+                 p={role:[p[role][0]] for role in ROLES}
+                 rule_state={**rule_state,"heats":{"A":rule_state["heats"]["A"]}}
+-            expected={"score":1,"stability":2,"expansion":3} if coevolution else dict.fromkeys(ROLES,1)
++            expected={"score":1,"stability":2,"expansion":2 if rotation else 3} if coevolution else dict.fromkeys(ROLES,1)
+             if set(rule_state["heats"])!={"A"} or any(len(p[r])!=expected[r] for r in ROLES):raise ValueError("invalid public single-lineage state")
+             public_heat_rounds={"A":{"round":active if active is not None else rule_state["heats"]["A"]["round"],"active":active is not None}}
+         else:
+@@ -594,8 +600,9 @@ def build():
+                 transition_pending=current==TURNOVER_BOUNDARY_START+1 and active_plan is None
+                 if current>TURNOVER_BOUNDARY_START:
+                     from core.renewal_cultivation import turnover_result
+-                    choices={} if transition_pending else turnover_result(current-1,p,boundary["ranked"])[0]
++                    choices={} if transition_pending else cutover_choices if rotation and current==EVOLUTION_START else turnover_result(current-1,p,boundary["ranked"])[0]
+                     renewal["turnoverBoundaryStart"]=TURNOVER_BOUNDARY_START
++                    if rotation:renewal["evolutionStart"]=EVOLUTION_START
+                     renewal["selectionTransitionPending"]=transition_pending
+                 else:
+                     choices=coevolution_sources(current,p,boundary["ranked"],stable=stable_policy)
+@@ -647,8 +654,8 @@ def build():
+             if not coevolution:renewal["parentRules"]=public_parent_rules(rule_state,rule_metrics)
+             if current>=CULTIVATION_START:
+                 n_cult=5 if renewal.get("selectionTransitionPending") else len(choices)
+-                parent_plan={**parent_plan,"categorySize":72 if coevolution else 36,"groupSize":12,
+-                             "categoryCounts":{"maintain":72 if coevolution else 36,"improve":0 if coevolution else 36,"cultivate":12*n_cult,"explore":12*(6-n_cult)}}
++                parent_plan={**parent_plan,"categorySize":60 if rotation else 72 if coevolution else 36,"groupSize":12,
++                             "categoryCounts":{"maintain":60 if rotation else 72 if coevolution else 36,"improve":12 if rotation else 0 if coevolution else 36,"cultivate":12*n_cult,"explore":12*(6-n_cult)}}
+             if not coevolution and renewal.get("allocationStart") is not None and current>=renewal["allocationStart"]:
+                 selection=rule_metrics["A"]
+                 bank=rule_state["heats"]["A"]["previousBank"]
+diff --git a/scripts/core/renewal_coevolution.py b/scripts/core/renewal_coevolution.py
+index 9e74a85..a191209 100644
+--- a/scripts/core/renewal_coevolution.py
++++ b/scripts/core/renewal_coevolution.py
+@@ -11,11 +11,14 @@ from statistics import fmean
+ 
+ from .renewal_generation import (ATTEMPTS, FAMILIES, changed_paths, explore_model,
+                                  model_id, mutate_model, structure, theory_id)
+-from .renewal_layout import CULTIVATION_ROLES, ROLES, STABILITY_POLICY_START, RULE_ORDER_START, TURNOVER_BOUNDARY_START
++from .renewal_layout import CULTIVATION_ROLES, ROLES, STABILITY_POLICY_START, RULE_ORDER_START, TURNOVER_BOUNDARY_START, EVOLUTION_START
+ from .renewal_rule_policy import canonical_rule, explore, mutate, rule_id
+ 
+ START = 601
+ PARENT_COUNTS = {"score": 1, "stability": 2, "expansion": 3}
++
++def parent_counts(round_no):
++    return {**PARENT_COUNTS,"expansion":2} if round_no is not None and round_no>=EVOLUTION_START else PARENT_COUNTS
+ RULE_SLOTS = (
+     ("maintain", "1", "local"),
+     *[("improve", str(i), "local" if i <= 3 else "common") for i in range(1, 6)],
+@@ -84,7 +87,7 @@ def select_retained(rows, diversity, *, stable=False, boundary_round=None):
+         from .renewal_cultivation import turnover_candidates
+         allowed=turnover_candidates(boundary_round,rows)
+         remaining=[r for r in remaining if r['modelId'] in allowed]
+-        if len(remaining)!=7:raise ValueError('invalid seven-model selection')
++        if len(remaining)!=sum(parent_counts(boundary_round).values())+1:raise ValueError('invalid turnover selection')
+     selected = []
+     parents = {role: [] for role in ROLES}
+     def quality(row, role):
+@@ -101,7 +104,7 @@ def select_retained(rows, diversity, *, stable=False, boundary_round=None):
+         if not math.isfinite(metric):
+             raise ValueError("invalid selection metric")
+         return (-metric, -score, row["id"])
+-    for role, count in PARENT_COUNTS.items():
++    for role, count in parent_counts(boundary_round).items():
+         for _ in range(count):
+             row = min(remaining, key=lambda r: quality(r, role))
+             remaining.remove(row)
+@@ -110,11 +113,12 @@ def select_retained(rows, diversity, *, stable=False, boundary_round=None):
+     return parents
+ 
+ 
+-def validate_parents(parents):
+-    if set(parents) != set(PARENT_COUNTS) or any(len(parents[r]) != n for r,n in PARENT_COUNTS.items()):
+-        raise ValueError("expected 1:2:3 retained parents")
++def validate_parents(parents, round_no=None):
++    counts=parent_counts(round_no)
++    if set(parents) != set(counts) or any(len(parents[r]) != n for r,n in counts.items()):
++        raise ValueError("invalid retained parent counts")
+     ids = [model_id(p) for role in ROLES for p in parents[role]]
+-    if len(set(ids)) != 6:
++    if len(set(ids)) != sum(counts.values()):
+         raise ValueError("duplicate retained parent")
+     return set(ids)
+ 
+@@ -126,7 +130,7 @@ def next_cultivation(round_no, parents, rows):
+     A slot without a prior explorer is an extra exploration in the next
+     round, not a fictitious proven cultivation source.
+     """
+-    validate_parents(parents)
++    validate_parents(parents,round_no)
+     histories(rows)
+     from .renewal_cultivation import coevolution_sources
+     if round_no>TURNOVER_BOUNDARY_START:
+@@ -176,7 +180,7 @@ def generate_models(round_no, parents, cultivation, *, seen_models=()):
+     """
+     if round_no < START or not set(cultivation) <= set(CULTIVATION_ROLES):
+         raise ValueError("invalid coevolution generation")
+-    occupied = validate_parents(parents)
++    occupied = validate_parents(parents,round_no)
+     if round_no>TURNOVER_BOUNDARY_START and set(cultivation)!=set(CULTIVATION_ROLES):
+         raise ValueError('five cultivation slots required')
+     sources = list(cultivation.values())
+@@ -243,6 +247,11 @@ def generate_models(round_no, parents, cultivation, *, seen_models=()):
+     for role in ROLES:
+         for i, parent in enumerate(parents[role]):
+             record("maintain", role, parent, parent, "retained", i)
++    if round_no>=EVOLUTION_START:
++        from .renewal_cultivation import evolution_duty
++        duty=evolution_duty(round_no)
++        parent=retained[duty]
++        record("improve","evolution",unique(parent,round_no*100003+2519),parent,"evolution",duty)
+     def explore_slot(role, seed):
+         origin = 'new' if round_no>TURNOVER_BOUNDARY_START else choose_exploration(seed)
+         pool = retained if origin == "retained" else sources if origin == "cultivation" else []
+diff --git a/scripts/core/renewal_coevolution_boundary.py b/scripts/core/renewal_coevolution_boundary.py
+index e856061..0073d0d 100644
+--- a/scripts/core/renewal_coevolution_boundary.py
++++ b/scripts/core/renewal_coevolution_boundary.py
+@@ -12,7 +12,7 @@ from statistics import fmean
+ from . import renewal_coevolution as policy
+ from .renewal_coevolution_plan import VERSION as LAYOUT_VERSION, validate_payload
+ from .renewal_generation import model_id
+-from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START
++from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START, EVOLUTION_START
+ from .renewal_boundary import evaluate_record, validate_record
+ from .renewal_rule_boundary_v2 import VERSION, validate_inputs
+ from .renewal_rule_policy import model_originality, fraction
+@@ -36,12 +36,16 @@ def compatibility_rules(entries, bank, *, stable=False):
+ 
+ 
+ def retired_models(plan, entries, parents):
+-    retained=policy.validate_parents(parents)
++    retained=policy.validate_parents(parents,plan["round"])
+     lookup={e["id"]:e for e in entries}
+     retired=deepcopy(plan["retired"])
+     if plan["round"]>TURNOVER_BOUNDARY_START:
+         from .renewal_cultivation import turnover_result
+         _,loser=turnover_result(plan["round"],parents,entries)
++        if plan["round"]>=EVOLUTION_START:
++            from .renewal_cultivation import evolution_duel
++            _,duel_loser=evolution_duel(plan["round"],entries)
++            retired["A"].append({"retiredAt":plan["round"],"role":duel_loser["role"],"parent":deepcopy(duel_loser)})
+         retired["A"].append({"retiredAt":plan["round"],"role":loser["role"],"parent":deepcopy(loser)})
+         return retired
+     for role in ROLES:
+diff --git a/scripts/core/renewal_coevolution_plan.py b/scripts/core/renewal_coevolution_plan.py
+index fde74ba..0bfee20 100644
+--- a/scripts/core/renewal_coevolution_plan.py
++++ b/scripts/core/renewal_coevolution_plan.py
+@@ -9,7 +9,7 @@ import math
+ 
+ from . import renewal_coevolution as policy
+ from .renewal_generation import model_id, theory_id, initial_rule
+-from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START, coevolution_layout, COEVOLUTION_LAYOUTS
++from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START, EVOLUTION_START, coevolution_layout, COEVOLUTION_LAYOUTS
+ from .renewal_rule_policy import rule_id, model_originality, sample_races
+ 
+ VERSION = "renewal-coevolution-layout-v1"
+@@ -18,8 +18,9 @@ VERSION = "renewal-coevolution-layout-v1"
+ def build_layout(n, models, banks):
+     if n < policy.START:
+         raise ValueError("invalid coevolution round")
+-    expected = [(role, i) for role in ROLES for i in range(policy.PARENT_COUNTS[role])]
+-    if [(m["role"], m["parentSlot"]) for m in models[:6]] != expected:
++    expected = [(role, i) for role in ROLES for i in range(policy.parent_counts(n)[role])]
++    retained_count=len(expected)
++    if [(m["role"], m["parentSlot"]) for m in models[:retained_count]] != expected:
+         raise ValueError("invalid retained order")
+     if n>TURNOVER_BOUNDARY_START and (any(m['group']!='cultivate' for m in models[6:11]) or models[11]['origin']!='new'):
+         raise ValueError('turnover requires five cultivation models and new explorer')
+@@ -27,9 +28,13 @@ def build_layout(n, models, banks):
+     for i, m in enumerate(models):
+         if model_id(m["model"]) != m["modelIdentity"]:
+             raise ValueError("model identity mismatch")
+-        if i < 6:
++        if i < retained_count:
+             if m["group"] != "maintain" or m["origin"] != "retained" or not m["parentId"]:
+                 raise ValueError("invalid retained model")
++        elif i==5 and n>=EVOLUTION_START:
++            from .renewal_cultivation import evolution_duty
++            if (m["group"],m["role"],m["origin"],m["parentSlot"])!=("improve","evolution","evolution",evolution_duty(n)) or not m["parentId"]:
++                raise ValueError("invalid scheduled evolution")
+         elif i < 11:
+             if m["group"] == "cultivate":
+                 if m["role"] != policy.CULTIVATION_ROLES[i-6] or m["origin"] != "cultivation" or not m["parentId"]:
+@@ -56,7 +61,7 @@ def build_layout(n, models, banks):
+ 
+ 
+ def make_tasks(layout, parents):
+-    retained = policy.validate_parents(parents)
++    retained = policy.validate_parents(parents,layout["round"])
+     tasks = {m["modelIdentity"]: {"model": deepcopy(m["model"]), "theories": deepcopy(m["theories"]),
+                                   "candidate": True} for m in layout["models"]}
+     refs = {}
+@@ -67,7 +72,12 @@ def make_tasks(layout, parents):
+             if layout["round"]<STABILITY_POLICY_START and t not in {x["id"] for x in tasks[mid]["theories"]}:
+                 raise ValueError("retained source rule absent")
+             refs[mid] = {"id": p["id"], "theory": t}
+-    if retained != {m["modelIdentity"] for m in layout["models"][:6]}:
++    if layout["round"]>=EVOLUTION_START:
++        from .renewal_cultivation import evolution_duty
++        parent=[p for role in ROLES for p in parents[role]][evolution_duty(layout["round"])]
++        if layout["models"][5]["parentId"]!=parent["id"]:
++            raise ValueError("evolution must derive from its scheduled incumbent")
++    if retained != {m["modelIdentity"] for m in layout["models"][:len(retained)]}:
+         raise ValueError("retained task mismatch")
+     return tasks, refs
+ 
+@@ -277,11 +287,18 @@ def make_payload(n, parents, *, previous, previous_plan, rule_state, source_comm
+         retired=deepcopy(retired)
+         retired['A']=[r for r in retired['A'] if r['retiredAt']!=n-1]
+         retired['A'].append({'retiredAt':n-1,'role':loser['role'],'parent':deepcopy(loser)})
++    elif n==EVOLUTION_START:
++        from .renewal_cultivation import evolution_cutover
++        if parents!=previous["parents"]:raise ValueError("wrong evolution cutover parents")
++        parents,cultivation,loser=evolution_cutover(parents,rows)
++        retired=deepcopy(retired)
++        retired["A"].append({"retiredAt":n-1,"role":loser["role"],"parent":deepcopy(loser)})
+     else:
+-        policy.validate_parents(parents)
++        policy.validate_parents(parents,n)
+         if parents != previous["parents"]:
+             raise ValueError("parents must come from confirmed preceding boundary")
+-    cultivation = policy.next_cultivation(n,parents,rows)
++    if n!=EVOLUTION_START:
++        cultivation = policy.next_cultivation(n,parents,rows)
+     models = policy.generate_models(n,parents,cultivation,seen_models=seen_models)
+     novelty = Novelty(models,source_commit,raw_commit,root,cache,strict_common=True) if n>=STABILITY_POLICY_START else Novelty(models,source_commit,raw_commit,root,cache)
+     if n>=STABILITY_POLICY_START:novelty.prime_samples()
+diff --git a/scripts/core/renewal_cultivation.py b/scripts/core/renewal_cultivation.py
+index d737907..22a61de 100644
+--- a/scripts/core/renewal_cultivation.py
++++ b/scripts/core/renewal_cultivation.py
+@@ -1,5 +1,5 @@
+ """R366+ fixed cultivation lineages, selected only on research evidence."""
+-from .renewal_layout import CULTIVATION_START, CULTIVATION_ROLES, model_count, ROLES
++from .renewal_layout import CULTIVATION_START, CULTIVATION_ROLES, model_count, ROLES, EVOLUTION_START
+ 
+ def cultivation_sources(round_no, parents, boundary):
+     """Return next sources by stable A–E slot; absent slots become explorers.
+@@ -100,7 +100,8 @@ def turnover_models(boundary_round, rows):
+     if set(by_slot)!=set(range(12)) or len({r["modelId"] for r in by_slot.values()})!=12:
+         raise ValueError("incomplete turnover models")
+     models=[by_slot[i] for i in range(12)]
+-    if any(r["group"]!="maintain" for r in models[:6]) or models[11]["group"]!="explore":
++    retained=5 if boundary_round>=EVOLUTION_START else 6
++    if any(r["group"]!="maintain" for r in models[:retained]) or models[11]["group"]!="explore" or (retained==5 and (models[5]["group"],models[5]["role"])!=("improve","evolution")):
+         raise ValueError("invalid turnover group order")
+     for i,r in enumerate(models[6:11]):
+         if r["group"]!="cultivate" or r["role"]!=CULTIVATION_ROLES[i]:
+@@ -109,9 +110,24 @@ def turnover_models(boundary_round, rows):
+     return models
+ 
+ 
++def evolution_duty(round_no):
++    return (round_no-601)%5
++
++
++def evolution_duel(boundary_round, rows):
++    """A challenger competes with its scheduled incumbent only; ties protect it."""
++    if boundary_round<EVOLUTION_START:raise ValueError("evolution not active")
++    models=turnover_models(boundary_round,rows)
++    incumbent,challenger=models[evolution_duty(boundary_round)],models[5]
++    return (challenger,incumbent) if challenger["stability"]>incumbent["stability"] else (incumbent,challenger)
++
++
+ def turnover_candidates(boundary_round, rows):
+     models=turnover_models(boundary_round,rows)
+     duty=(boundary_round-601)%5
++    if boundary_round>=EVOLUTION_START:
++        _,loser=evolution_duel(boundary_round,rows)
++        return {r["modelId"] for r in models[:6]+[models[6+duty]] if r["modelId"]!=loser["modelId"]}
+     return {r["modelId"] for r in models[:6]+[models[6+duty]]}
+ 
+ 
+@@ -123,13 +139,41 @@ def turnover_result(boundary_round, parents, rows):
+     duty=(boundary_round-601)%5
+     allowed=turnover_candidates(boundary_round,rows)
+     occupied={r["modelId"] for group in parents.values() for r in group}
+-    if len(occupied)!=6 or not occupied<=allowed:
++    retained=5 if boundary_round>=EVOLUTION_START else 6
++    if len(occupied)!=retained or not occupied<=allowed:
+         raise ValueError("invalid turnover parent selection")
+     challenger=models[11]
+     leftover=next(r for r in models if r["modelId"] in allowed-occupied)
+     winner,loser=(challenger,leftover) if challenger["stability"]>leftover["stability"] else (leftover,challenger)
+     choices={slot:(winner if i==duty else models[6+i]) for i,slot in enumerate(CULTIVATION_ROLES)}
+     chosen={r["modelId"] for r in choices.values()}
+-    if len(chosen)!=5 or occupied&chosen or len(occupied|chosen)!=11 or loser["modelId"] in occupied|chosen:
++    if len(chosen)!=5 or occupied&chosen or len(occupied|chosen)!=retained+5 or loser["modelId"] in occupied|chosen:
+         raise ValueError("invalid turnover allocation")
+     return choices,loser
++
++
++
++def evolution_cutover(parents, rows):
++    """R727 remains sealed under the old rules. Retain its first five selected
++    parents; give the removed third originality model one cultivation duel
++    against the already-selected duty source, with ties protecting that source.
++    """
++    from copy import deepcopy
++    if {r:len(parents[r]) for r in ROLES}!={"score":1,"stability":2,"expansion":3}:
++        raise ValueError("invalid cutover parents")
++    previous=EVOLUTION_START-1
++    choices,_=turnover_result(previous,parents,rows)
++    next_parents=deepcopy(parents)
++    removed=next_parents["expansion"].pop()
++    slot=CULTIVATION_ROLES[evolution_duty(previous)]
++    incumbent=choices[slot]
++    if removed["stability"]>incumbent["stability"]:
++        choices[slot]=removed
++        loser=incumbent
++    else:
++        loser=removed
++    occupied={p["modelId"] for group in next_parents.values() for p in group}
++    selected={p["modelId"] for p in choices.values()}
++    if len(occupied)!=5 or len(selected)!=5 or occupied&selected or loser["modelId"] in occupied|selected:
++        raise ValueError("invalid evolution cutover")
++    return next_parents,choices,loser
+diff --git a/scripts/core/renewal_handoff.py b/scripts/core/renewal_handoff.py
+index 92ceb03..53dee6b 100644
+--- a/scripts/core/renewal_handoff.py
++++ b/scripts/core/renewal_handoff.py
+@@ -17,8 +17,7 @@ def parent_shape(boundary):
+     from .renewal_layout import COEVOLUTION_LAYOUTS, STABILITY_POLICY_START
+     if boundary.get("layoutVersion") in COEVOLUTION_LAYOUTS:
+         from .renewal_coevolution import validate_parents
+-        validate_parents(boundary["parents"])
+-        return True,6
++        return True,len(validate_parents(boundary["parents"],boundary["round"]))
+     count=parent_slot_count(boundary["parents"])
+     return count==1,3*count
+ 
+diff --git a/scripts/core/renewal_layout.py b/scripts/core/renewal_layout.py
+index 866abdd..6ea0872 100644
+--- a/scripts/core/renewal_layout.py
++++ b/scripts/core/renewal_layout.py
+@@ -16,6 +16,7 @@ RULE_ALLOCATION_START=376
+ STABILITY_POLICY_START=606
+ RULE_ORDER_START=640
+ TURNOVER_BOUNDARY_START=676
++EVOLUTION_START=728
+ COEVOLUTION_LAYOUT="renewal-coevolution-layout-v1"
+ STABILITY_LAYOUT="renewal-coevolution-layout-v2"
+ COEVOLUTION_LAYOUTS=(COEVOLUTION_LAYOUT, STABILITY_LAYOUT)
+diff --git a/scripts/core/renewal_operational_v2.py b/scripts/core/renewal_operational_v2.py
+index ab36bfa..a93712c 100644
+--- a/scripts/core/renewal_operational_v2.py
++++ b/scripts/core/renewal_operational_v2.py
+@@ -140,6 +140,6 @@ def next_inputs(round_no,previous):
+         raise ValueError("wrong v2 next round")
+     if previous.get("layoutVersion") in COEVOLUTION_LAYOUTS:
+         from .renewal_coevolution import validate_parents
+-        validate_parents(previous["parents"])
++        validate_parents(previous["parents"],previous["round"])
+     return {"parents":deepcopy(previous["parents"]),"retired":deepcopy(previous["retired"]),
+             "rule_state":deepcopy(state)}
+diff --git a/scripts/renewal_operational.py b/scripts/renewal_operational.py
+index 9cd6c1b..bd22e0f 100644
+--- a/scripts/renewal_operational.py
++++ b/scripts/renewal_operational.py
+@@ -84,7 +84,7 @@ def prepare():
+                     raise ValueError("coevolution not enabled")
+                 if n>601:
+                     from core.renewal_coevolution import validate_parents
+-                    validate_parents(args["parents"])
++                    validate_parents(args["parents"],n-1)
+                 args["previous_plan"]=Session(directory(n-1)).plan
+             elif start is not None and n>=start:
+                 from core.renewal_operational_v2 import single_inputs
+diff --git a/scripts/test_browser.cjs b/scripts/test_browser.cjs
+index 94e0961..14a3b41 100644
+--- a/scripts/test_browser.cjs
++++ b/scripts/test_browser.cjs
+@@ -188,10 +188,10 @@ async function main(){
+     checkPrograms(await evaluate(programCheck));
+     assert.ok(await evaluate("(()=>{const panels=[...document.querySelectorAll('.lab-policy')];return panels.every(p=>[...p.querySelectorAll('h2,h3,dt,strong')].every(x=>!/[（）()]/.test(x.textContent)))&&panels.some(p=>p.textContent.includes('5分類27項目'))&&panels.some(p=>p.textContent.includes('2020～2024年'))})()"),'policy headings omit parentheticals while explanatory details remain');
+     assert.ok(await evaluate("(()=>{const p=document.querySelector('.lab-policy');return !p.querySelector('table:not(#lab-theory-matrix),.lab-policy-periods,.lab-policy-formula')&&[...p.querySelectorAll('.lab-policy-block')].every(x=>x.closest('.lab-policy-flow'))&&document.querySelector('#lab-policy-research-years').matches('p>strong')&&['回収率','評価','取得対象項目'].every(t=>[...document.querySelectorAll('.lab-policy p>strong')].some(x=>x.textContent===t))})()"),'policy boxes are confined to the flow diagram and numbering matrix; all other explanations use text headings');
+-    assert.ok(await evaluate("(()=>{const t=document.getElementById('lab-theory-matrix'),policy=document.getElementById('lab-research-policy');const roles=[...t.querySelectorAll('.lab-matrix-role-cell')].map(c=>c.textContent);const counts=[...policy.querySelectorAll('dt')].map(e=>e.textContent.match(/^(継承|進化|探索)([0-9]+)ルール$/)).filter(Boolean);const coevolution=(data?.renewal?.coevolutionStart===601||data?.renewal?.coevolutionPlannedStart===601);const stability=(data?.renewal?.stabilityPolicyStart===606||data?.renewal?.stabilityPolicyPlannedStart===606);const expected=stability&&Number.isInteger(data?.renewal?.ruleOrderStart)?['共通進化1','共通進化2','共通進化3','固有進化1','固有進化2','固有進化3','共通探索1','共通探索2','共通探索3','固有探索1','固有探索2','固有探索3']:stability?['固有進化1','固有進化2','固有進化3','共通進化4','共通進化5','共通進化6','固有探索1','固有探索2','固有探索3','共通探索4','共通探索5','共通探索6']:coevolution?['固有継承1','固有進化1','固有進化2','固有進化3','共通進化4','共通進化5','固有探索1','固有探索2','固有探索3','共通探索4','共通探索5','共通探索6']:counts.flatMap(m=>Array.from({length:Number(m[2])},(_,i)=>m[1]+(i+1)));const rows=[...t.tBodies[0].rows],models=rows[0]?.querySelectorAll('td').length||0;const values=rows.flatMap(r=>[...r.querySelectorAll('td')].map(c=>Number(c.textContent)));const header=t.tHead.rows[0].cells[0],standard=document.querySelector('.lab-candidate-table th');return t.tHead.rows.length===1&&[...t.tHead.rows[0].cells].map(c=>c.colSpan).join(',')==='1,3,3,5,1'&&[...t.tHead.rows[0].cells].every(c=>c.rowSpan===1)&&(coevolution||counts.map(m=>m[1]).join(',')==='継承,進化,探索')&&expected.length>0&&roles.join(',')===expected.join(',')&&rows.length===expected.length&&models>0&&rows.every((r,i)=>[...r.querySelectorAll('td')].length===models&&[...r.querySelectorAll('td')].every((c,j)=>Number(c.textContent)===j*expected.length+i+1))&&values.length===models*expected.length&&new Set(values).size===values.length&&getComputedStyle(header).backgroundColor===getComputedStyle(standard).backgroundColor&&getComputedStyle(header).fontSize===getComputedStyle(standard).fontSize})()"),'theory matrix matches policy rule counts, numbering and shared table design');
+-    assert.ok(await evaluate("(()=>{const cells=[...document.querySelectorAll('#lab-theory-matrix thead th[data-model-group]')];const stable=data?.renewal?.stabilityPolicyStart===606||data?.renewal?.stabilityPolicyPlannedStart===606;return cells.map(c=>c.textContent).join(',')===(stable?'継承,独自,育成,探索':'継承,進化,育成,探索')&&cells.map(c=>c.dataset.modelGroup).join(',')==='maintain,improve,cultivate,explore'&&cells.every(c=>{const hex=RESEARCH_CATEGORY_COLORS[c.dataset.modelGroup];const rgb='rgb('+[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ')+')';return getComputedStyle(c).backgroundColor===rgb&&getComputedStyle(c).color==='rgb(255, 255, 255)'})})()"),'numbering matrix headers use the model category colors');
+-    const cycle=await evaluate("(()=>{const flow=document.querySelector('.lab-policy-flow'),current=[...flow.querySelectorAll('[data-cycle=current] strong')].map(x=>x.textContent);return {current,previous:flow.querySelectorAll('[data-cycle=previous]').length,unique:new Set(current).size===4,next:flow.querySelectorAll('[data-cycle=next]').length,branches:[...flow.querySelectorAll('.lab-policy-branch')].map(x=>x.dataset.cycle),oneWinner:flow.querySelector('.lab-policy-flow-start strong').textContent==='144理論を検証'&&flow.querySelector('[data-cycle=adoption]>.lab-policy-block strong').textContent==='研究評価1位を採用理論と比較',independent:flow.querySelector('[data-cycle=next] strong').textContent==='次回ラウンド'&&(flow.textContent.includes('当回ヒートの親モデルを更新')||flow.textContent.includes('当回ヒートの親モデル・親ルールを更新')||flow.textContent.includes('親モデル・親ルールを更新')||flow.textContent.includes('継承・進化モデルとルールを更新')||flow.textContent.includes('継承・独自モデルとルールを更新')),allocation:[...flow.querySelectorAll('[data-cycle=current] .lab-cycle-count')].every(x=>x.textContent.endsWith('理論')&&getComputedStyle(x).whiteSpace==='nowrap'&&x.scrollWidth<=x.clientWidth+1)&&[...flow.querySelectorAll('[data-cycle=current]')].every(x=>x.textContent.includes('モデル × 12ルール')),fits:flow.scrollWidth<=flow.clientWidth+1}})()");
+-    assert.deepEqual(cycle.current,await evaluate('(data?.renewal?.stabilityPolicyStart===606||data?.renewal?.stabilityPolicyPlannedStart===606)')?['継承36理論','独自36理論','育成60理論','探索12理論']:['継承36理論','進化36理論','育成60理論','探索12理論']);
++    assert.ok(await evaluate("(()=>{const t=document.getElementById('lab-theory-matrix'),policy=document.getElementById('lab-research-policy');const roles=[...t.querySelectorAll('.lab-matrix-role-cell')].map(c=>c.textContent);const counts=[...policy.querySelectorAll('dt')].map(e=>e.textContent.match(/^(継承|進化|探索)([0-9]+)ルール$/)).filter(Boolean);const coevolution=(data?.renewal?.coevolutionStart===601||data?.renewal?.coevolutionPlannedStart===601);const stability=(data?.renewal?.stabilityPolicyStart===606||data?.renewal?.stabilityPolicyPlannedStart===606);const expected=stability&&Number.isInteger(data?.renewal?.ruleOrderStart)?['共通進化1','共通進化2','共通進化3','固有進化1','固有進化2','固有進化3','共通探索1','共通探索2','共通探索3','固有探索1','固有探索2','固有探索3']:stability?['固有進化1','固有進化2','固有進化3','共通進化4','共通進化5','共通進化6','固有探索1','固有探索2','固有探索3','共通探索4','共通探索5','共通探索6']:coevolution?['固有継承1','固有進化1','固有進化2','固有進化3','共通進化4','共通進化5','固有探索1','固有探索2','固有探索3','共通探索4','共通探索5','共通探索6']:counts.flatMap(m=>Array.from({length:Number(m[2])},(_,i)=>m[1]+(i+1)));const rows=[...t.tBodies[0].rows],models=rows[0]?.querySelectorAll('td').length||0;const values=rows.flatMap(r=>[...r.querySelectorAll('td')].map(c=>Number(c.textContent)));const header=t.tHead.rows[0].cells[0],standard=document.querySelector('.lab-candidate-table th');return t.tHead.rows.length===1&&[...t.tHead.rows[0].cells].map(c=>c.colSpan).join(',')===(data?.renewal?.evolutionStart===728?'1,3,2,1,5,1':'1,3,3,5,1')&&[...t.tHead.rows[0].cells].every(c=>c.rowSpan===1)&&(coevolution||counts.map(m=>m[1]).join(',')==='継承,進化,探索')&&expected.length>0&&roles.join(',')===expected.join(',')&&rows.length===expected.length&&models>0&&rows.every((r,i)=>[...r.querySelectorAll('td')].length===models&&[...r.querySelectorAll('td')].every((c,j)=>Number(c.textContent)===j*expected.length+i+1))&&values.length===models*expected.length&&new Set(values).size===values.length&&getComputedStyle(header).backgroundColor===getComputedStyle(standard).backgroundColor&&getComputedStyle(header).fontSize===getComputedStyle(standard).fontSize})()"),'theory matrix matches policy rule counts, numbering and shared table design');
++    assert.ok(await evaluate("(()=>{const cells=[...document.querySelectorAll('#lab-theory-matrix thead th[data-model-group]')];const stable=data?.renewal?.stabilityPolicyStart===606||data?.renewal?.stabilityPolicyPlannedStart===606;const rotation=data?.renewal?.evolutionStart===728;return cells.map(c=>c.textContent).join(',')===(rotation?'継承,独自,進化,育成,探索':stable?'継承,独自,育成,探索':'継承,進化,育成,探索')&&cells.map(c=>c.dataset.modelGroup).join(',')===(rotation?'maintain,improve,evolution,cultivate,explore':'maintain,improve,cultivate,explore')&&cells.every(c=>{const hex=RESEARCH_CATEGORY_COLORS[c.dataset.modelGroup];const rgb='rgb('+[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ')+')';return getComputedStyle(c).backgroundColor===rgb&&getComputedStyle(c).color==='rgb(255, 255, 255)'})})()"),'numbering matrix headers use the model category colors');
++    const cycle=await evaluate("(()=>{const flow=document.querySelector('.lab-policy-flow'),current=[...flow.querySelectorAll('[data-cycle=current] strong')].map(x=>x.textContent);return {current,previous:flow.querySelectorAll('[data-cycle=previous]').length,unique:new Set(current).size===(data?.renewal?.evolutionStart===728?5:4),next:flow.querySelectorAll('[data-cycle=next]').length,branches:[...flow.querySelectorAll('.lab-policy-branch')].map(x=>x.dataset.cycle),oneWinner:flow.querySelector('.lab-policy-flow-start strong').textContent==='144理論を検証'&&flow.querySelector('[data-cycle=adoption]>.lab-policy-block strong').textContent==='研究評価1位を採用理論と比較',independent:flow.querySelector('[data-cycle=next] strong').textContent==='次回ラウンド'&&(flow.textContent.includes('当回ヒートの親モデルを更新')||flow.textContent.includes('当回ヒートの親モデル・親ルールを更新')||flow.textContent.includes('親モデル・親ルールを更新')||flow.textContent.includes('継承・進化モデルとルールを更新')||flow.textContent.includes('継承・独自モデルとルールを更新')),allocation:[...flow.querySelectorAll('[data-cycle=current] .lab-cycle-count')].every(x=>x.textContent.endsWith('理論')&&getComputedStyle(x).whiteSpace==='nowrap'&&x.scrollWidth<=x.clientWidth+1)&&[...flow.querySelectorAll('[data-cycle=current]')].every(x=>x.textContent.includes('モデル × 12ルール')),fits:flow.scrollWidth<=flow.clientWidth+1}})()");
++    assert.deepEqual(cycle.current,await evaluate('data?.renewal?.evolutionStart===728')?['継承36理論','独自24理論','進化12理論','育成60理論','探索12理論']:await evaluate('(data?.renewal?.stabilityPolicyStart===606||data?.renewal?.stabilityPolicyPlannedStart===606)')?['継承36理論','独自36理論','育成60理論','探索12理論']:['継承36理論','進化36理論','育成60理論','探索12理論']);
+     assert.ok(cycle.previous===0&&cycle.unique&&cycle.next===1,'start with four categories and consolidate parents in inheritance');
+     assert.ok(await evaluate("(()=>{const root=document.querySelector('.lab-policy'),h=[...root.querySelectorAll('h3')].find(x=>x.textContent.startsWith('3.'));return h.nextElementSibling.matches('p')&&h.nextElementSibling.textContent.startsWith('理論とは、')&&!h.nextElementSibling.querySelector('strong')&&h.nextElementSibling.nextElementSibling.matches('.lab-policy-flow')&&!root.textContent.includes('ラウンド1から指数算出')&&!root.textContent.includes('本番反映')})()"),'policy flow must come first and terminology must be consistent');
+     assert.deepEqual(cycle.branches,['inheritance','adoption']);
+@@ -200,7 +200,7 @@ async function main(){
+     const candidateLayout=await evaluate("(()=>{const original=data,old=showAll;const sample={id:'fixture',stabilityScore:76.54,theoryNumber:'R268-01',category:'maintain',parentTheoryNumber:'R265-12',modelGroup:'maintain',modelRole:'score',ruleGroup:'deepen',ruleRole:'expansion'};const explore={...sample,id:'explore',stabilityScore:null,theoryNumber:'R268-108',category:'explore',parentTheoryNumber:null,modelGroup:'explore',modelRole:'expansion',ruleGroup:'explore',ruleRole:null};data={...data,comparison:{...data.comparison,candidates:[sample,explore]}};showAll=true;renderCandidates();const rows=[...document.querySelectorAll('#lab-candidates tr')];const headings=[...document.querySelectorAll('.lab-candidate-table thead th')].map(x=>x.textContent),fields=['安定評価','モデル区分','ルール'];const values=r=>fields.map(label=>r.cells[headings.indexOf(label)]?.textContent);const result={aligned:rows.every(r=>r.cells.length===headings.length),first:values(rows[0]),second:values(rows[1]),details:!!rows[0].querySelector('details')};data=original;showAll=old;renderCandidates();return result})()");
+     assert.deepEqual(candidateLayout,{aligned:true,first:['76.54','継承','深化・独自性'],second:['―','探索','探索'],details:false});
+     assert.ok(await evaluate("(()=>{const h=[...document.querySelectorAll('.lab-candidate-table thead th')].map(x=>x.textContent);const cells=[...document.querySelectorAll('#lab-candidates tr')].filter(r=>r.cells.length===h.length).map(r=>r.cells[h.indexOf('理論番号')]);return cells.length>0&&cells.every(c=>getComputedStyle(c).fontWeight==='700')})()"),'candidate theory numbers are bold');
+-    assert.ok(await evaluate("(()=>{const labels=[...document.querySelectorAll('.lab-candidate-table thead th')].map(x=>x.textContent),groupIndex=labels.indexOf('モデル区分'),bold=['理論番号','研究評価','判定評価','総合評価','安定評価','モデル区分'].map(x=>labels.indexOf(x));const rows=[...document.querySelectorAll('#lab-candidates tr')].filter(r=>r.cells.length===labels.length);return !document.querySelector('.lab-candidate-table th button,.lab-distribution-toggle')&&rows.length>0&&rows.every(r=>[...r.cells].every((c,i)=>getComputedStyle(c).fontWeight===(bold.includes(i)?'700':'400')))&&rows.every(r=>{const cell=r.cells[groupIndex],entry=[...RESEARCH_GROUPS,...(data.comparison?.candidates?.some(c=>c.ruleLabel)?ALLOCATION_GROUPS:RENEWAL_GROUPS)].find(g=>g[1]===(cell.textContent==='独自'?'進化':cell.textContent));if(!entry)return true;const probe=document.createElement('span');probe.style.color=entry[2];cell.append(probe);const ok=getComputedStyle(cell.firstElementChild).color===getComputedStyle(probe).color;probe.remove();return ok;})})()"),'candidate headers are static; exact bold columns and category colors match chart');
++    assert.ok(await evaluate("(()=>{const labels=[...document.querySelectorAll('.lab-candidate-table thead th')].map(x=>x.textContent),groupIndex=labels.indexOf('モデル区分'),bold=['理論番号','研究評価','判定評価','総合評価','安定評価','モデル区分'].map(x=>labels.indexOf(x));const rows=[...document.querySelectorAll('#lab-candidates tr')].filter(r=>r.cells.length===labels.length);return !document.querySelector('.lab-candidate-table th button,.lab-distribution-toggle')&&rows.length>0&&rows.every(r=>[...r.cells].every((c,i)=>getComputedStyle(c).fontWeight===(bold.includes(i)?'700':'400')))&&rows.every(r=>{const cell=r.cells[groupIndex],entry=cell.textContent==='進化'&&data.comparison?.candidates?.some(c=>c.modelRole==='evolution')?DISPLAY_GROUPS.find(g=>g[0]==='evolution'):[...RESEARCH_GROUPS,...(data.comparison?.candidates?.some(c=>c.ruleLabel)?ALLOCATION_GROUPS:RENEWAL_GROUPS)].find(g=>g[1]===(cell.textContent==='独自'?'進化':cell.textContent));if(!entry)return true;const probe=document.createElement('span');probe.style.color=entry[2];cell.append(probe);const ok=getComputedStyle(cell.firstElementChild).color===getComputedStyle(probe).color;probe.remove();return ok;})})()"),'candidate headers are static; exact bold columns and category colors match chart');
+     assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.lab-candidate-table thead th'),x=>x.textContent)"),['理論番号','研究評価','研究順位','判定評価','判定順位','総合評価','総合順位','安定評価','モデル区分','ルール']);
+     assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.lab-yearly-table'),t=>Array.from(t.tHead.rows[1].cells,c=>c.textContent))"),[Array.from({length:3},()=>['評価','単勝','三連単']).flat()]);
+     const reorderedMetrics=await evaluate("(()=>{const original=data;const c={theoryNumber:'R1-01',score:80,yearly:{2022:{winStake:100,triStake:100,winROI:90,triROI:70},2025:{winStake:100,triStake:100,winROI:60,triROI:40}}};const fixture={...data,periods:{...data.periods,researchYears:[2022]},comparison:{...data.comparison,baseline:{2022:{},2025:{}},researchYears:[2022],validationYears:[2025],champion:c,adopted:c,researchBest:{champion:c},validationBest:{champion:c},candidates:[c]}};data=fixture;renderComparison(fixture);const result={candidate:[...document.querySelector('#lab-candidates tr').cells].slice(1,7).filter((_,i)=>i%2===0).map(x=>x.textContent),research:[...[...document.querySelectorAll('#lab-yearly tr')].find(r=>r.cells[0].textContent==='2022').cells].slice(1,4).map(x=>x.textContent),validation:[...[...document.querySelectorAll('#lab-yearly tr')].find(r=>r.cells[0].textContent==='2025').cells].slice(1,4).map(x=>x.textContent),expected:[scoreText(80),pct(90),pct(70)],expectedCheck:[scoreText(50),pct(60),pct(40)]};data=original;renderComparison(original);return result})()");
+@@ -252,7 +252,7 @@ async function main(){
+     assert.deepEqual(modelLayout.retired,[['R366-02','line-through'],['R366-04','line-through']]);
+     assert.deepEqual(modelLayout.numbers,['R366-01','R366-02','R366-03','R366-04','R366-05','R366-06','R366-07','R366-08','R366-09','R366-10','R366-11','R366-12']);
+     assert.ok(modelLayout.plain&&modelLayout.aligned);
+-    const newLayout=await evaluate("(()=>{const saved=data;const previousModels=[...Array(12)].map((_,i)=>({group:i<6?'maintain':i<11?'cultivate':'explore',theoryNumber:'R601-'+String(i*12+12).padStart(2,'0'),status:i===8?'promoted':i===4?'retired':'continued',nextGroup:i===8?'maintain':null}));const d={...saved,renewal:{...saved.renewal,coevolutionStart:601,stabilityPolicyStart:null,stabilityPolicyPlannedStart:null,previousModelLayout:'coevolution',previousModels}};renderPolicy(d);renderParentPools(d);const t=document.getElementById('lab-theory-matrix'),flow=document.querySelector('.lab-policy-flow'),rows=[...document.getElementById('lab-parent-pools').rows];const out={counts:[...flow.querySelectorAll('[data-cycle=current] strong')].map(x=>x.textContent),labels:rows.map(r=>r.cells[0].textContent),values:[...t.querySelectorAll('tbody td')].map(x=>Number(x.textContent)),roles:[...t.querySelectorAll('.lab-matrix-role-cell')].map(x=>x.textContent),modelCount:t.tHead.rows[0].cells[1].colSpan,history:!document.getElementById('lab-policy-history-coevolution').hidden,promoted:getComputedStyle(document.querySelector('.lab-parent-changed')).color,retired:getComputedStyle(document.querySelector('.lab-parent-retired')).textDecorationLine,aligned:rows.every(r=>r.cells.length===10),fits:flow.scrollWidth<=flow.clientWidth+1};renderPolicy(saved);renderParentPools(saved);return out})()");
++    const newLayout=await evaluate("(()=>{const saved=data;const previousModels=[...Array(12)].map((_,i)=>({group:i<6?'maintain':i<11?'cultivate':'explore',theoryNumber:'R601-'+String(i*12+12).padStart(2,'0'),status:i===8?'promoted':i===4?'retired':'continued',nextGroup:i===8?'maintain':null}));const d={...saved,renewal:{...saved.renewal,coevolutionStart:601,evolutionStart:null,stabilityPolicyStart:null,stabilityPolicyPlannedStart:null,previousModelLayout:'coevolution',previousModels}};renderPolicy(d);renderParentPools(d);const t=document.getElementById('lab-theory-matrix'),flow=document.querySelector('.lab-policy-flow'),rows=[...document.getElementById('lab-parent-pools').rows];const out={counts:[...flow.querySelectorAll('[data-cycle=current] strong')].map(x=>x.textContent),labels:rows.map(r=>r.cells[0].textContent),values:[...t.querySelectorAll('tbody td')].map(x=>Number(x.textContent)),roles:[...t.querySelectorAll('.lab-matrix-role-cell')].map(x=>x.textContent),modelCount:t.tHead.rows[0].cells[1].colSpan,history:!document.getElementById('lab-policy-history-coevolution').hidden,promoted:getComputedStyle(document.querySelector('.lab-parent-changed')).color,retired:getComputedStyle(document.querySelector('.lab-parent-retired')).textDecorationLine,aligned:rows.every(r=>r.cells.length===10),fits:flow.scrollWidth<=flow.clientWidth+1};renderPolicy(saved);renderParentPools(saved);return out})()");
+     assert.deepEqual(newLayout.counts,['継承36理論','進化36理論','育成60理論','探索12理論']);
+     assert.deepEqual(newLayout.labels,['継承','進化','育成・探索','育成・探索']);
+     assert.equal(newLayout.modelCount,3);
+@@ -262,11 +262,13 @@ async function main(){
+     assert.equal(newLayout.retired,'line-through');
+     assert.deepEqual(await evaluate("(()=>{const base={category:'maintain',modelGroup:'maintain',score:90};const rows=[{...base,modelRole:'score',ruleScope:'local',ruleLabel:'固有継承1'},{...base,modelRole:'expansion',ruleScope:'common'},{...base,modelRole:'expansion'}];const d={comparison:{candidates:rows}};return {labels: candidateEntries(d).map(e=>e.values[8]),groups:categoryGroups(d).map(g=>[g.key,g.plotted.length]),original:rows[1].category}})()"),{labels:['継承','進化','継承'],groups:[['maintain',2],['improve',1]],original:'maintain'});
+     assert.ok(newLayout.history&&newLayout.aligned&&newLayout.fits);
+-    const plannedLayout=await evaluate("(()=>{const saved=data;const previousModels=[...Array(12)].map((_,i)=>({group:i<3?'maintain':i<6?'improve':i<11?'cultivate':'explore',theoryNumber:'R600-'+String(i*12+1).padStart(2,'0'),status:'continued'}));const d={...saved,renewal:{...saved.renewal,coevolutionStart:null,coevolutionPlannedStart:601,stabilityPolicyStart:null,stabilityPolicyPlannedStart:null,previousModelLayout:'legacy',previousModels}};renderPolicy(d);renderParentPools(d);const rows=[...document.getElementById('lab-parent-pools').rows];const out={pending:!document.getElementById('lab-policy-planned-note').hidden,parentNote:!document.getElementById('lab-parent-planned-note').hidden,historyHidden:document.getElementById('lab-policy-history-coevolution').hidden,labels:rows.map(r=>r.cells[0].textContent),numbers:rows.flatMap(r=>[1,4,7].map(i=>r.cells[i].textContent)),policy:[...document.querySelectorAll('[data-cycle=current] strong')].map(x=>x.textContent)};renderPolicy(saved);renderParentPools(saved);return out})()");
++    const plannedLayout=await evaluate("(()=>{const saved=data;const previousModels=[...Array(12)].map((_,i)=>({group:i<3?'maintain':i<6?'improve':i<11?'cultivate':'explore',theoryNumber:'R600-'+String(i*12+1).padStart(2,'0'),status:'continued'}));const d={...saved,renewal:{...saved.renewal,coevolutionStart:null,coevolutionPlannedStart:601,evolutionStart:null,stabilityPolicyStart:null,stabilityPolicyPlannedStart:null,previousModelLayout:'legacy',previousModels}};renderPolicy(d);renderParentPools(d);const rows=[...document.getElementById('lab-parent-pools').rows];const out={pending:!document.getElementById('lab-policy-planned-note').hidden,parentNote:!document.getElementById('lab-parent-planned-note').hidden,historyHidden:document.getElementById('lab-policy-history-coevolution').hidden,labels:rows.map(r=>r.cells[0].textContent),numbers:rows.flatMap(r=>[1,4,7].map(i=>r.cells[i].textContent)),policy:[...document.querySelectorAll('[data-cycle=current] strong')].map(x=>x.textContent)};renderPolicy(saved);renderParentPools(saved);return out})()");
+     assert.deepEqual(plannedLayout,{pending:true,parentNote:true,historyHidden:true,labels:['継承','進化','育成・探索','育成・探索'],numbers:Array.from({length:12},(_,i)=>'R600-'+String(i*12+1).padStart(2,'0')),policy:['継承36理論','進化36理論','育成60理論','探索12理論']},'pre-start policy preview must not fabricate selected parents or completed history');
+-    const stabilityLayout=await evaluate("(()=>{const saved=data,previousModels=Array.from({length:12},(_,i)=>({group:i<6?'maintain':i<11?'cultivate':'explore',theoryNumber:'R606-'+String(i*12+1).padStart(2,'0'),status:'continued'}));const d={...saved,renewal:{...saved.renewal,coevolutionStart:601,stabilityPolicyStart:606,stabilityPolicyPlannedStart:null,ruleOrderStart:null,previousModelLayout:'stability',previousModels}};try{renderPolicy(d);renderParentPools(d);const t=document.getElementById('lab-theory-matrix');return {labels:[...document.querySelectorAll('#lab-parent-pools tr')].map(r=>r.cells[0].textContent),counts:[...document.querySelectorAll('[data-cycle=current] strong')].map(x=>x.textContent),roles:[...t.querySelectorAll('.lab-matrix-role-cell')].map(x=>x.textContent),modelHeaders:[...t.tHead.rows[0].cells].map(c=>c.textContent),headerRows:t.tHead.rows.length,history:!document.getElementById('lab-policy-history-stability').hidden,pending:!document.getElementById('lab-policy-planned-note').hidden,parentPending:!document.getElementById('lab-parent-planned-note').hidden}}finally{renderPolicy(saved);renderParentPools(saved)}})()");
++    const stabilityLayout=await evaluate("(()=>{const saved=data,previousModels=Array.from({length:12},(_,i)=>({group:i<6?'maintain':i<11?'cultivate':'explore',theoryNumber:'R606-'+String(i*12+1).padStart(2,'0'),status:'continued'}));const d={...saved,renewal:{...saved.renewal,coevolutionStart:601,evolutionStart:null,stabilityPolicyStart:606,stabilityPolicyPlannedStart:null,ruleOrderStart:null,previousModelLayout:'stability',previousModels}};try{renderPolicy(d);renderParentPools(d);const t=document.getElementById('lab-theory-matrix');return {labels:[...document.querySelectorAll('#lab-parent-pools tr')].map(r=>r.cells[0].textContent),counts:[...document.querySelectorAll('[data-cycle=current] strong')].map(x=>x.textContent),roles:[...t.querySelectorAll('.lab-matrix-role-cell')].map(x=>x.textContent),modelHeaders:[...t.tHead.rows[0].cells].map(c=>c.textContent),headerRows:t.tHead.rows.length,history:!document.getElementById('lab-policy-history-stability').hidden,pending:!document.getElementById('lab-policy-planned-note').hidden,parentPending:!document.getElementById('lab-parent-planned-note').hidden}}finally{renderPolicy(saved);renderParentPools(saved)}})()");
+     assert.deepEqual(stabilityLayout,{labels:['継承','独自','育成・探索','育成・探索'],counts:['継承36理論','独自36理論','育成60理論','探索12理論'],roles:['固有進化1','固有進化2','固有進化3','共通進化4','共通進化5','共通進化6','固有探索1','固有探索2','固有探索3','共通探索4','共通探索5','共通探索6'],modelHeaders:['ルール','継承','独自','育成','探索'],headerRows:1,history:true,pending:false,parentPending:false},'R606 active policy uses stability-selected inheritance and six local/six common rules');
+     assert.deepEqual(await evaluate("(()=>{const saved=data;try{renderPolicy({...saved,renewal:{...saved.renewal,coevolutionStart:601,stabilityPolicyStart:606,ruleOrderStart:636}});return [...document.querySelectorAll('#lab-theory-matrix .lab-matrix-role-cell')].map(c=>c.textContent)}finally{renderPolicy(saved)}})()"),['共通進化1','共通進化2','共通進化3','固有進化1','固有進化2','固有進化3','共通探索1','共通探索2','共通探索3','固有探索1','固有探索2','固有探索3'],'New rule order matches the canonical model-major numbering');
++    const evolutionLayout=await evaluate("(()=>{const saved=data;const previousModels=Array.from({length:12},(_,i)=>({group:i<5?'maintain':i===5?'improve':i<11?'cultivate':'explore',role:i===5?'evolution':i<6?'score':i<11?'ABCDE'[i-6]:'1',theoryNumber:'R728-'+String(i*12+1).padStart(2,'0'),status:'continued'}));const d={...saved,renewal:{...saved.renewal,coevolutionStart:601,stabilityPolicyStart:606,evolutionStart:728,previousModelLayout:'stability',previousModelRound:728,previousModels}};try{renderPolicy(d);renderParentPools(d);const t=document.getElementById('lab-theory-matrix'),rows=[...document.querySelectorAll('#lab-parent-pools tr')];return {headers:[...t.tHead.rows[0].cells].map(c=>c.textContent),labels:rows.map(r=>r.cells[0].textContent),evolution:rows[1].cells[7].textContent,counts:[...document.querySelectorAll('[data-cycle=current] strong')].map(x=>x.textContent),history:!document.getElementById('lab-policy-history-evolution').hidden}}finally{renderPolicy(saved);renderParentPools(saved)}})()");
++    assert.deepEqual(evolutionLayout,{headers:['ルール','継承','独自','進化','育成','探索'],labels:['継承','独自・進化','育成・探索','育成・探索'],evolution:'R728-61',counts:['継承36理論','独自24理論','進化12理論','育成60理論','探索12理論'],history:true});
+     const promotionColors=await evaluate("(()=>{const saved=data;const previousModels=[...Array(12)].map((_,i)=>({modelId:'model-'+i,group:i<6?'maintain':i<11?'cultivate':'explore',theoryNumber:'R606-'+String(i+1).padStart(2,'0'),status:[6,7,11].includes(i)?'promoted':i===8?'retired':'continued',nextGroup:i===11?'cultivate':[6,7].includes(i)?'maintain':null}));const d={renewal:{coevolutionStart:601,stabilityPolicyStart:606,previousModelLayout:'stability',previousModels,parents:{expansion:[{modelId:'model-7'}]}}};try{renderParentPools(d);const t=document.getElementById('lab-parent-pools');return {promoted:[...t.querySelectorAll('strong.lab-parent-changed')].map(x=>[x.textContent,getComputedStyle(x).color,x.getAttribute('aria-label')]),retired:[...t.querySelectorAll('strong.lab-parent-retired')].map(x=>[x.textContent,getComputedStyle(x).textDecorationLine]),unchanged:getComputedStyle(t.querySelector('strong:not(.lab-parent-changed):not(.lab-parent-retired)')).color}}finally{renderParentPools(saved)}})()");
+     assert.deepEqual(promotionColors.promoted,[['R606-07','rgb(33, 132, 119)','R606-07 継承に昇格'],['R606-08','rgb(70, 92, 181)','R606-08 独自に昇格'],['R606-12','rgb(163, 78, 133)','R606-12 育成に昇格']],'promotions use destination category colors');
+     assert.deepEqual(promotionColors.retired,[['R606-09','line-through']]);
+diff --git a/scripts/test_renewal_turnover.py b/scripts/test_renewal_turnover.py
+index 5ab3459..31d1420 100644
+--- a/scripts/test_renewal_turnover.py
++++ b/scripts/test_renewal_turnover.py
+@@ -2,7 +2,7 @@
+ import unittest
+ from unittest.mock import patch
+ from core import renewal_coevolution as policy
+-from core.renewal_cultivation import turnover_candidates,turnover_result,turnover_models
++from core.renewal_cultivation import turnover_candidates,turnover_result,turnover_models,evolution_duty,evolution_duel,evolution_cutover
+ from core.renewal_layout import CULTIVATION_ROLES
+ 
+ def rows(round_no=676):
+@@ -65,4 +65,94 @@ class Turnover(unittest.TestCase):
+         self.assertEqual([r["modelId"] for r in before[0].values()],[r["modelId"] for r in after[0].values()])
+         self.assertEqual(before[1]["modelId"],after[1]["modelId"])
+ 
++class Evolution(unittest.TestCase):
++    def test_all_duties_and_strict_duel(self):
++        for n in range(728,733):
++            rs=rows(n);rs[5].update(group="improve",role="evolution")
++            duty=evolution_duty(n)
++            self.assertEqual(duty,(n-601)%5)
++            for gain in (-1,0,1):
++                rs[5]["stability"]=rs[duty]["stability"]+gain
++                rs[11]["stability"]=999
++                winner,loser=evolution_duel(n,rs)
++                self.assertEqual(winner["modelId"],str(5 if gain>0 else duty))
++                self.assertEqual(loser["modelId"],str(duty if gain>0 else 5))
++                allowed=turnover_candidates(n,rs)
++                self.assertEqual(allowed,({str(i) for i in range(6)}-{loser["modelId"]})|{str(6+duty)})
++                with patch.object(policy,"histories",return_value={r["modelId"]:[r] for r in rs}):
++                    p=policy.select_retained(rs,lambda a,b:1.,stable=True,boundary_round=n)
++                    for r in rs:r["validationScore"]=9999-int(r["modelId"])
++                    again=policy.select_retained(rs,lambda a,b:1.,stable=True,boundary_round=n)
++                chosen={e["modelId"] for group in p.values() for e in group}
++                self.assertEqual(chosen,{e["modelId"] for group in again.values() for e in group})
++                self.assertEqual(len(chosen),5)
++                self.assertNotIn("11",chosen)
++                self.assertNotIn(loser["modelId"],chosen)
++                choices,second=turnover_result(n,p,rs)
++                self.assertEqual(choices[CULTIVATION_ROLES[duty]]["modelId"],"11")
++                self.assertNotEqual(loser["modelId"],second["modelId"])
++                self.assertEqual(len(chosen|{x["modelId"] for x in choices.values()}),10)
++
++    def test_cutover_preserves_previous_result(self):
++        from copy import deepcopy
++        rs=rows(727);p=parents(rs[:6]);original=deepcopy(p)
++        new,choices,loser=evolution_cutover(p,rs)
++        self.assertEqual(p,original)
++        self.assertEqual([len(x) for x in new.values()],[1,2,2])
++        self.assertEqual(choices["B"]["modelId"],"5")
++        self.assertEqual(loser["modelId"],"7")
++
++    def test_cutover_full_round_and_public_handoff(self):
++        from copy import deepcopy
++        from pathlib import Path
++        import sys
++        from core.renewal_layout import fingerprint,STABILITY_LAYOUT
++        from core.renewal_rule_state_v2 import initialize,rule_snapshot
++        from core.renewal_rule_policy import rule_id
++        from core.renewal_operational_v2 import make_plan,merge,with_replay,check_handoff,next_inputs
++        from core.renewal_handoff import parent_shape
++        from core.renewal_report import prepare_records
++        from test_renewal_coevolution import fixture,model,rule
++        from test_renewal_stability_policy import NewNovelty
++        from test_renewal_coevolution_boundary import fixture_outputs,replay
++        rs,common=fixture()
++        for i,r in enumerate(rs):
++            slot=i//12
++            r.update(number=i+1,group="maintain" if slot<6 else "cultivate" if slot<11 else "explore",role="score" if slot==0 else "stability" if slot<3 else "expansion" if slot<6 else "ABCDE"[slot-6] if slot<11 else "1")
++        models=[{"modelIdentity":rs[i*12]["modelId"],"theories":[{"id":r["id"],"ruleId":r["ruleId"]} for r in rs[i*12:(i+1)*12]]} for i in range(12)]
++        bank=[{"id":key,"rule":rule(j)} for j,key in enumerate(common[:6])]
++        old={"round":726,"identity":"fixture726","layout":{"models":models,"ruleBank":bank}}
++        p=policy.select_retained(rs,lambda a,b:1.,stable=True,boundary_round=726)
++        prev={"round":726,"planIdentity":"fixture726","planDigest":fingerprint(old),"ranked":rs,"parents":p}
++        seeds={r:rule(i) for i,r in enumerate(("score","stability","expansion"))}
++        state=initialize(727,{"A":rule_snapshot(726,{"parents":seeds,"parentIds":{r:rule_id(x) for r,x in seeds.items()}},bank)})
++        kwargs=dict(source_commit="src",raw_commit="raw",years=range(2020,2027),runtime="runtime",incumbent_event={"id":"R0"},root=None,cache=None)
++        def complete(plan):
++            ws,c=fixture_outputs(plan);raw=merge(plan,ws,c);result=with_replay(plan,raw,replay(raw))
++            check_handoff(plan,result)
++            proof={**replay(result),"planIdentity":plan["identity"],"boundaryDigest":fingerprint(result),"modelId":result["selected"]["modelId"],"productionPromoted":False}
++            public,report=prepare_records(plan,result,c["record"],c["record"]["yearly"],proof)
++            return result,public,report
++        with patch("core.renewal_coevolution_plan.Novelty",NewNovelty),patch("core.renewal_coevolution.explore_model",side_effect=lambda seed:model(seed%800000+100000)):
++            first=make_plan(727,p,rule_state=state,previous_plan=old,allocation_previous=prev,**kwargs)
++            boundary,public,_=complete(first)
++            before=deepcopy(boundary)
++            current=make_plan(728,previous_plan=first,allocation_previous=boundary,**next_inputs(728,boundary),**kwargs)
++            self.assertEqual(boundary,before)
++            self.assertEqual(len(current["parentRefs"]),5)
++            m=current["layout"]["models"]
++            self.assertEqual([x["group"] for x in m],["maintain"]*5+["improve"]+["cultivate"]*5+["explore"])
++            self.assertEqual(m[5]["parentId"],m[2]["parentId"])
++            self.assertIsNone(m[-1]["parentId"])
++            after,public2,report2=complete(current)
++            self.assertEqual(parent_shape(after),(True,5))
++            self.assertEqual(len(after["retired"]["A"]),len(current["retired"]["A"])+2)
++            nxt=make_plan(729,previous_plan=current,allocation_previous=after,**next_inputs(729,after),**kwargs)
++            self.assertEqual(nxt["layout"]["models"][5]["parentId"],nxt["layout"]["models"][3]["parentId"])
++            sys.path.insert(0,str(Path(__file__).resolve().parents[1]/".github/pages"))
++            from candidate_lineage import coevolution_meta
++            self.assertEqual(len(coevolution_meta(current,public2,boundary,public)),144)
++            after2,public3,_=complete(nxt)
++            self.assertEqual(len(coevolution_meta(nxt,public3,after,public2)),144)
++
+ if __name__=="__main__":unittest.main()

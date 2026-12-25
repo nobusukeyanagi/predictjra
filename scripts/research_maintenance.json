@@ -10,5 +10,6 @@
   "renewalCoevolutionStartRound": 601,
   "renewalCoevolutionReady": true,
   "renewalStabilityPolicyStartRound": 606,
-  "renewalStabilityPolicyReady": true
+  "renewalStabilityPolicyReady": true,
+  "renewalEvolutionStagedStartRound": 728
 }
