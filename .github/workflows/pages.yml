@@ -59,12 +59,22 @@ jobs:
     permissions:
       contents: read
       pages: read
+      actions: write
     runs-on: ubuntu-latest
+    timeout-minutes: 110
     steps:
       - name: Checkout latest main
         uses: actions/checkout@v7
         with:
           ref: main
+
+      - name: Verify Pages replay coordination
+        run: python3 .github/pages/test_await_replay.py
+
+      - name: Wait for compatible prediction reconstruction
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -u .github/pages/await_replay.py
 
       - name: Fetch evaluated race snapshot
         shell: bash
