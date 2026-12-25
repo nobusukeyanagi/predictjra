@@ -263,7 +263,6 @@ function chart(history){
  const validationScore=h=>historicalValidationScore(h.champion,data);
  const scoreColor=CHART_COLORS.teal,checkColor=CHART_COLORS.blue,totalColor=CHART_COLORS.purple;
  const series=[['研究評価',scoreColor,h=>h.champion?.score],['判定評価',checkColor,validationScore],['総合評価',totalColor,h=>h.champion?.totalScore]];
- const values=history.flatMap(h=>series.map(([, ,get])=>get(h))).filter(Number.isFinite);
  const min=50,max=110;
  const x=i=>left+(history.length===1?(right-left)/2:i*(right-left)/(history.length-1)),y=v=>153-(v-min)/(max-min)*145;
  const gridStyle={stroke:'#dce3df','stroke-width':1};
@@ -292,7 +291,6 @@ function chart(history){
  const stride=Math.max(1,Math.ceil(history.length/Math.max(4,Math.floor((right-left)/55))));
  history.forEach((h,i)=>{if(i%stride===0||i===history.length-1)add('text',{x:x(i),y:170,'text-anchor':'middle',fill:'#65716a','font-size':10},h.round);});
  host.append(svg);const legend=node('div',null,'lab-chart-legend');for(const [label,color] of series){const item=node('span','━ '+label);item.style.color=color;legend.append(item);}const adopted=node('span');adopted.append(node('span','┃','lab-dist-adopted'),document.createTextNode(' 採用理論'));legend.append(adopted);host.append(legend);
- if(values.some(v=>v<min||v>max))host.append(node('p','50～110の範囲外の評価値は履歴表で確認できます。','lab-note'));
 }
 function selectionStatus(d){
  const champion=d.comparison?.champion;
@@ -580,12 +578,11 @@ function renderPolicy(d){
  if(coevolution){
   const cards=[['継承36理論',stablePolicy?'安定性モデルを維持':'高評価・安定性モデルを維持','3モデル × 12ルール'],[stablePolicy?'独自36理論':'進化36理論','独自性モデルを維持','3モデル × 12ルール'],['育成60理論','新興系統を改良','5モデル × 12ルール'],['探索12理論','新規・派生モデルを生成','1モデル × 12ルール']];
   modelCounts.replaceChildren(...cards.map(([title,desc,count])=>{const box=node('div',null,'lab-policy-block');box.dataset.cycle='current';const span=node('span');span.append(document.createTextNode(desc),node('br'),document.createTextNode(count));box.append(node('strong',title,'lab-cycle-count'),span);return box;}));
-  const top=node('tr'),bottom=node('tr');
-  for(const [label,colspan,rowspan] of [['ルール',1,2],['継承モデル',3,1],[stablePolicy?'独自モデル':'進化モデル',3,1],['育成モデル',5,1],['探索モデル',1,2]]){
-   const th=node('th',label);th.colSpan=colspan;th.rowSpan=rowspan;th.scope=colspan>1?'colgroup':'col';top.append(th);
+  const top=node('tr');
+  for(const [label,colspan] of [['ルール',1],['継承モデル',3],[stablePolicy?'独自モデル':'進化モデル',3],['育成モデル',5],['探索モデル',1]]){
+   const th=node('th',label);th.colSpan=colspan;th.scope=colspan>1?'colgroup':'col';top.append(th);
   }
-  for(const label of (stablePolicy?['安定性1','安定性2','安定性3','独自性1','独自性2','独自性3','A','B','C','D','E']:['高評価','安定性1','安定性2','独自性1','独自性2','独自性3','A','B','C','D','E'])){const th=node('th',label);th.scope='col';bottom.append(th);}
-  matrix.tHead.replaceChildren(top,bottom);
+  matrix.tHead.replaceChildren(top);
   const labels=stablePolicy&&Number.isInteger(d.renewal?.ruleOrderStart)?['共通進化1','共通進化2','共通進化3','固有進化1','固有進化2','固有進化3','共通探索1','共通探索2','共通探索3','固有探索1','固有探索2','固有探索3']:stablePolicy?['固有進化1','固有進化2','固有進化3','共通進化4','共通進化5','共通進化6','固有探索1','固有探索2','固有探索3','共通探索4','共通探索5','共通探索6']:['固有継承1','固有進化1','固有進化2','固有進化3','共通進化4','共通進化5','固有探索1','固有探索2','固有探索3','共通探索4','共通探索5','共通探索6'];
   matrix.querySelectorAll('.lab-matrix-role-cell').forEach((e,i)=>e.textContent=labels[i]);
  }else{

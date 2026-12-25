@@ -1,6 +1,7 @@
 """Read-only validation of the public numbering matrix against the actual numbering contract."""
 from html.parser import HTMLParser
 from pathlib import Path
+import re
 from core.renewal_layout import CULTIVATION_START,model_count
 from core import renewal_layout
 
@@ -35,6 +36,10 @@ class Matrix(HTMLParser):
 root=Path(__file__).resolve().parents[2]
 html=(root/"logic-lab.html").read_text(encoding="utf-8")
 assert html.index("<strong>理論番号</strong>")<html.index('id="lab-theory-matrix"')<html.index("<h3>4. 親モデルの選定と更新</h3>")
+header=html.split('id="lab-theory-matrix"',1)[1].split("<thead>",1)[1].split("</thead>",1)[0]
+assert header.count("<tr>")==1 and "rowspan=" not in header
+assert re.findall(r"<th[^>]*>([^<]+)</th>",header)==["ルール","継承モデル","進化モデル","育成モデル","探索モデル"]
+assert re.findall(r'colspan="(\d+)"',header)==["3","3","5"]
 p=Matrix();p.feed(html)
 expected=[[f"{m*12+r+1:02d}" for m in range(model_count(CULTIVATION_START))] for r in range(12)]
 assert p.rows==expected
