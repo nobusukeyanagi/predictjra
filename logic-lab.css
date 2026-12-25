@@ -150,9 +150,8 @@
 
 /* Parent-model lineage: a fixed slot axis and a scrollable round axis. */
 .lab-parent-flow{display:flex;min-width:0;max-width:100%;margin:4px 0}
-.lab-parent-flow-axis{flex:0 0 76px;width:76px}
+.lab-parent-flow-axis{flex:0 0 38px;width:38px}
 .lab-parent-flow-scroll{flex:1;min-width:0;overflow-x:auto;overscroll-behavior-x:contain}
 .lab-parent-flow svg{display:block}
 .lab-parent-flow-scroll svg{max-width:none}
 .lab-parent-flow-legend{margin-bottom:12px}
-@media(max-width:600px){.lab-parent-flow-axis{flex-basis:65px;width:65px}.lab-parent-flow-axis svg{width:65px}}

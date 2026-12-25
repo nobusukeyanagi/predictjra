@@ -354,7 +354,7 @@ function renderParentHistory(d){
  const history=(d.renewal?.parentModelHistory||[]).filter(r=>Number.isInteger(r.round)&&r.round>=606&&r.models?.length===12).sort((a,b)=>a.round-b.round);
  host.hidden=!history.length;
  if(!history.length)return;
- const first=606,last=history.at(-1).round,step=18,left=21,right=22,height=270;
+ const first=606,last=history.at(-1).round,step=18,left=4,right=22,height=270;
  const width=Math.max(100,left+(last-first)*step+right);
  const x=n=>left+(n-first)*step,y=i=>16+i*20,half=4;
  const slotNames=['継承1','継承2','継承3','独自1','独自2','独自3','育成A','育成B','育成C','育成D','育成E','探索'];
@@ -362,17 +362,17 @@ function renderParentHistory(d){
  const lookup=new Map(history.map(r=>[r.round,r]));
  const {svg,add}=svgChart(width,height,'R606からR'+last+'までの親モデル入替の変遷');
  svg.setAttribute('width',width);svg.setAttribute('height',height);
- const {svg:axis,add:axisAdd}=svgChart(76,height,'モデル枠');
- axis.setAttribute('width',76);axis.setAttribute('height',height);axis.setAttribute('preserveAspectRatio','none');
+ const {svg:axis,add:axisAdd}=svgChart(38,height,'モデル枠');
+ axis.setAttribute('width',38);axis.setAttribute('height',height);axis.setAttribute('preserveAspectRatio','none');
  for(let i=0;i<12;i++){
   const color=RESEARCH_CATEGORY_COLORS[i<3?'maintain':i<6?'improve':i<11?'cultivate':'explore'];
-  axisAdd('text',{x:70,y:y(i)+4,'text-anchor':'end','font-size':12,fill:color},slotNames[i]);
+  axisAdd('text',{x:0,y:y(i)+4,'text-anchor':'start','font-size':12,fill:color},slotNames[i]);
   add('line',{x1:0,x2:width,y1:y(i),y2:y(i),stroke:'#e1e5e2','stroke-width':1});
  }
  for(let n=first;n<=last;n++){
   if(n!==first&&n!==last&&(n%5!==0||n-first<4||last-n<4))continue;
   add('line',{x1:x(n),x2:x(n),y1:6,y2:246,stroke:'#d5dad7','stroke-dasharray':'2 3'});
-  add('text',{x:x(n),y:260,'font-size':10,'text-anchor':'middle',fill:'#65716a'},'R'+n);
+  add('text',{x:x(n),y:260,'font-size':10,'text-anchor':n===first?'start':'middle',fill:'#65716a'},'R'+n);
  }
  const validSource=m=>Number.isInteger(m.sourceSlot)&&m.sourceSlot>=0&&m.sourceSlot<12;
  for(const r of history){
