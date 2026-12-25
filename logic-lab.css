@@ -155,3 +155,8 @@
 .lab-parent-flow svg{display:block}
 .lab-parent-flow-scroll svg{max-width:none}
 .lab-parent-flow-legend{margin-bottom:12px}
+
+
+.lab-theory-matrix thead th[data-model-group="evolution"]{background:#3268B4;color:#fff}
+.lab-cycle-categories.lab-cycle-rotation{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:640px){.lab-cycle-categories.lab-cycle-rotation{grid-template-columns:repeat(2,minmax(0,1fr))}}

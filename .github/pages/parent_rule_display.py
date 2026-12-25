@@ -150,12 +150,15 @@ def previous_models(plan,boundary,sources,*,stable=False,pending=False):
                      "status":status,"nextGroup":target})
     return rows
 
-from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START
+from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START, EVOLUTION_START
 
 def annotate_coevolution(renewal,n,plan,boundary,store):
     """Use the real next selection, including R600→R601's six-parent migration."""
     parents=boundary["parents"]
     stable=boundary.get("layoutVersion")==STABILITY_LAYOUT
+    if n+1==EVOLUTION_START:
+        from core.renewal_cultivation import evolution_cutover
+        parents,cutover_choices,_=evolution_cutover(parents,boundary["ranked"])
     active_path=store/"renewal_sessions"/str(n+1)/"plan.json.gz"
     pending=n==TURNOVER_BOUNDARY_START and not active_path.exists()
     if active_path.exists():
@@ -168,12 +171,12 @@ def annotate_coevolution(renewal,n,plan,boundary,store):
         stable=active["layout"]["version"]==STABILITY_LAYOUT
     elif n<601:
         raise ValueError("R601 display requires a real frozen migration plan")
-    if {r:len(parents[r]) for r in ROLES}!={"score":1,"stability":2,"expansion":3}:
+    if {r:len(parents[r]) for r in ROLES}!={"score":1,"stability":2,"expansion":2 if n+1>=EVOLUTION_START else 3}:
         raise ValueError("incomplete six-parent selection")
     if n>=TURNOVER_BOUNDARY_START:
         if renewal.get("turnoverBoundaryStart")!=TURNOVER_BOUNDARY_START or renewal.get("selectionTransitionPending")!=pending:
             raise ValueError("incorrect turnover display state")
-        choices={} if pending else turnover_result(n,parents,boundary["ranked"])[0]
+        choices={} if pending else cutover_choices if n+1==EVOLUTION_START else turnover_result(n,parents,boundary["ranked"])[0]
     else:
         choices=coevolution_sources(n+1,parents,boundary["ranked"],stable=stable)
     expected=previous_models(plan,{**boundary,"parents":parents},choices,stable=stable,pending=pending)
@@ -191,8 +194,13 @@ def annotate_coevolution(renewal,n,plan,boundary,store):
         for row in rows:row["changed"]=row["modelId"] not in old
     if n>=601:
         prior=read_envelope(store/"renewal_sessions"/str(n-1)/"boundary.json.gz")
-        prior_sources=(turnover_result(n-1,plan["parents"],prior["ranked"])[0]
-                       if n>TURNOVER_BOUNDARY_START else coevolution_sources(n,plan["parents"],prior["ranked"]))
+        if n==EVOLUTION_START:
+            from core.renewal_cultivation import evolution_cutover
+            expected_parents,prior_sources,_=evolution_cutover(prior["parents"],prior["ranked"])
+            if plan["parents"]!=expected_parents:raise ValueError("completed evolution cutover parent mismatch")
+        else:
+            prior_sources=(turnover_result(n-1,plan["parents"],prior["ranked"])[0]
+                           if n>TURNOVER_BOUNDARY_START else coevolution_sources(n,plan["parents"],prior["ranked"]))
         actual={m["role"]:m["parentId"] for m in plan["layout"]["models"] if m["group"]=="cultivate"}
         if actual!={r:e["id"] for r,e in prior_sources.items()}:
             raise ValueError("completed coevolution cultivation lineage mismatch")

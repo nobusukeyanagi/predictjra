@@ -1,5 +1,5 @@
 {
-  "pauseAfterRound": 727,
+  "pauseAfterRound": null,
   "deferExtensionActivation": false,
   "renewalOperationalReady": true,
   "renewalRuleV2Pending": false,
@@ -10,6 +10,5 @@
   "renewalCoevolutionStartRound": 601,
   "renewalCoevolutionReady": true,
   "renewalStabilityPolicyStartRound": 606,
-  "renewalStabilityPolicyReady": true,
-  "renewalEvolutionStagedStartRound": 728
+  "renewalStabilityPolicyReady": true
 }

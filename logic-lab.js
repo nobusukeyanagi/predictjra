@@ -56,13 +56,14 @@ const CHART_COLORS={teal:'#218477',blue:'#3268B4',purple:'#975589',indigo:'#465C
 const RESEARCH_GROUPS=[['selection-evolve','既存進化',CHART_COLORS.teal],['selection-explore','既存探索',CHART_COLORS.indigo],['index-evolve','拡張進化',CHART_COLORS.magenta],['index-explore','拡張探索',CHART_COLORS.ochre]];
 const RENEWAL_GROUPS=[['maintain','継承',CHART_COLORS.teal],['improve','進化',CHART_COLORS.indigo],['explore','探索',CHART_COLORS.magenta]];
 const ALLOCATION_GROUPS=[...RENEWAL_GROUPS.slice(0,2),['cultivate','育成',CHART_COLORS.magenta],['explore','探索',CHART_COLORS.ochre]];
-const ALL_RESEARCH_GROUPS=[...RESEARCH_GROUPS,...ALLOCATION_GROUPS];
+const DISPLAY_GROUPS=[...ALLOCATION_GROUPS.slice(0,2),['evolution','進化',CHART_COLORS.blue],...ALLOCATION_GROUPS.slice(2)];
+const ALL_RESEARCH_GROUPS=[...RESEARCH_GROUPS,...DISPLAY_GROUPS];
 const RESEARCH_CATEGORY_LABELS=Object.fromEntries(ALL_RESEARCH_GROUPS.map(([key,label])=>[key,label]));
 const RESEARCH_CATEGORY_COLORS=Object.fromEntries(ALL_RESEARCH_GROUPS.map(([key,,color])=>[key,color]));
-const displayModelGroup=c=>{const key=c.modelGroup||c.category;return c.ruleScope&&key==='maintain'&&c.modelRole==='expansion'?'improve':key;};
+const displayModelGroup=c=>{const key=c.modelGroup||c.category;return key==='improve'&&c.modelRole==='evolution'?'evolution':c.ruleScope&&key==='maintain'&&c.modelRole==='expansion'?'improve':key;};
 const stableModel=c=>Number((c.theoryNumber||'').match(/^R(\d+)-/)?.[1])>=606;
 const modelLabel=c=>stableModel(c)&&displayModelGroup(c)==='improve'?'独自':RESEARCH_CATEGORY_LABELS[displayModelGroup(c)];
-const groupsFor=d=>{const rows=d?.comparison?.candidates||[];return rows.some(c=>c.ruleLabel||c.category==='cultivate')?ALLOCATION_GROUPS.filter(([key])=>rows.some(c=>displayModelGroup(c)===key)).map(([key,label,color])=>[key,key==='improve'&&rows.some(stableModel)?'独自':label,color]):rows.some(c=>RENEWAL_GROUPS.some(([key])=>key===displayModelGroup(c)))?RENEWAL_GROUPS:RESEARCH_GROUPS;};
+const groupsFor=d=>{const rows=d?.comparison?.candidates||[];return rows.some(c=>c.ruleLabel||c.category==='cultivate')?DISPLAY_GROUPS.filter(([key])=>rows.some(c=>displayModelGroup(c)===key)).map(([key,label,color])=>[key,key==='improve'&&rows.some(stableModel)?'独自':label,color]):rows.some(c=>RENEWAL_GROUPS.some(([key])=>key===displayModelGroup(c)))?RENEWAL_GROUPS:RESEARCH_GROUPS;};
 let data=null,showAll=false,historyMode=0,busy=false,distributionMetric='research';
 function kpi(label,value){const div=node('div',null,'lab-kpi');div.append(node('span',label),node('strong',value));return div;}
 const CANDIDATE_ROLE_LABELS={score:'高評価',stability:'安定性',expansion:'独自性'};
@@ -97,7 +98,7 @@ function compareCandidateEntries(a,b,metric=distributionMetric){
 }
 function candidateCell(c,value,column){
  if(column===8){
-  const label=node('span',value??'―'),color=(c.ruleLabel?ALLOCATION_GROUPS:RENEWAL_GROUPS).find(([key])=>key===displayModelGroup(c))?.[2]||RESEARCH_CATEGORY_COLORS[displayModelGroup(c)];
+  const label=node('span',value??'―'),color=(c.ruleLabel?DISPLAY_GROUPS:RENEWAL_GROUPS).find(([key])=>key===displayModelGroup(c))?.[2]||RESEARCH_CATEGORY_COLORS[displayModelGroup(c)];
   if(color)label.style.color=color;
   return {content:label};
  }
@@ -357,15 +358,16 @@ function renderParentHistory(d){
  const first=606,last=history.at(-1).round,step=22,left=4,right=22,height=270;
  const width=Math.max(100,left+(last-first)*step+right);
  const x=n=>left+(n-first)*step,y=i=>16+i*20,half=4;
- const slotNames=['継承1','継承2','継承3','独自1','独自2','独自3','育成A','育成B','育成C','育成D','育成E','探索'];
- const groupNames={maintain:'継承',improve:'独自',cultivate:'育成',explore:'探索'};
+ const rotation=last>=728;
+ const slotNames=['継承1','継承2','継承3','独自1','独自2',rotation?'進化':'独自3','育成A','育成B','育成C','育成D','育成E','探索'];
+ const groupNames={maintain:'継承',improve:'独自',...(rotation?{evolution:'進化'}:{}),cultivate:'育成',explore:'探索'};
  const lookup=new Map(history.map(r=>[r.round,r]));
  const {svg,add}=svgChart(width,height,'R606からR'+last+'までの親モデル入替の変遷');
  svg.setAttribute('width',width);svg.setAttribute('height',height);
  const {svg:axis,add:axisAdd}=svgChart(38,height,'モデル枠');
  axis.setAttribute('width',38);axis.setAttribute('height',height);axis.setAttribute('preserveAspectRatio','none');
  for(let i=0;i<12;i++){
-  const color=RESEARCH_CATEGORY_COLORS[i<3?'maintain':i<6?'improve':i<11?'cultivate':'explore'];
+  const color=RESEARCH_CATEGORY_COLORS[i<3?'maintain':rotation&&i===5?'evolution':i<6?'improve':i<11?'cultivate':'explore'];
   axisAdd('text',{x:0,y:y(i)+4,'text-anchor':'start','font-size':12,fill:color},slotNames[i]);
   add('line',{x1:0,x2:width,y1:y(i),y2:y(i),stroke:'#e1e5e2','stroke-width':1});
  }
@@ -413,10 +415,12 @@ function renderParentPools(d){
  $('lab-parent-planned-note').textContent=plannedStable?'R605の確定結果（旧方式）。R606の親モデルは新方式の計画確定後に表示する。':'R600の確定結果（旧方式）。新方式の親モデルはR601の計画確定後に表示する。';
  const models=d.renewal?.previousModels||[];
  const cultivation=models.filter(e=>e.group==='cultivate'||e.group==='explore');
+ const evolution=models.filter(e=>e.group==='improve'&&e.role==='evolution');
+ const rotation=evolution.length===1;
  const duel=previousCultivationDuel(d.renewal,cultivation);
  const pools=[
   ['継承',models.filter(e=>e.group==='maintain').slice(0,3)],
-  ...(['coevolution','stability'].includes(d.renewal?.previousModelLayout)||models.filter(e=>e.group==='maintain').length===6?
+  ...(rotation?[['独自・進化',[...models.filter(e=>e.group==='maintain').slice(3,5),...evolution]]]:['coevolution','stability'].includes(d.renewal?.previousModelLayout)||models.filter(e=>e.group==='maintain').length===6?
    [[d.renewal?.previousModelLayout==='stability'?'独自':'進化',models.filter(e=>e.group==='maintain').slice(3,6)]]:
    [['進化',models.filter(e=>e.group==='improve')]]),
   ['育成・探索',cultivation.slice(0,3)],
@@ -426,7 +430,7 @@ function renderParentPools(d){
   const category=node('span');
   for(const [i,label] of kind.split('・').entries()){
    if(i)category.append(document.createTextNode('・'));
-   const word=node('span',label),color=ALLOCATION_GROUPS.find(([,name])=>name===(label==='独自'?'進化':label))?.[2];
+   const word=node('span',label),color=rotation&&label==='進化'?CHART_COLORS.blue:ALLOCATION_GROUPS.find(([,name])=>name===(label==='独自'?'進化':label))?.[2];
    if(color)word.style.color=color;
    category.append(word);
   }
@@ -458,7 +462,7 @@ function renderParentPools(d){
     content.append(number,ancestor);
    }
    const turnover=Number.isInteger(d.renewal?.turnoverBoundaryStart)&&d.renewal?.previousModelRound>=d.renewal.turnoverBoundaryStart;
-   const selected=turnover&&(e?.group==='maintain'||e===cultivation[5]||onDuel);
+   const selected=turnover&&(e?.group==='maintain'||e?.role==='evolution'||e===cultivation[5]||onDuel);
    cells.push({content,c:(selected||onDuel)?'lab-parent-duel':null},scoreText(e?.researchScore),scoreText(e?.checkScore));
   }
   row(body,cells);
@@ -631,6 +635,7 @@ function renderPolicy(d){
  const actualStable=d.renewal?.stabilityPolicyStart===606,stablePolicy=actualStable||d.renewal?.stabilityPolicyPlannedStart===606;
  const plannedCoevolution=d.renewal?.coevolutionPlannedStart===601&&!actualCoevolution;
  const coevolution=actualCoevolution||plannedCoevolution;
+ const rotation=actualStable&&d.renewal?.evolutionStart===728;
  $('lab-policy-planned-note').hidden=!(plannedCoevolution||(stablePolicy&&!actualStable));
  $('lab-policy-planned-note').textContent=stablePolicy&&!actualStable?'R606から適用予定':'R601から適用予定';
  const modelCounts=$('lab-policy-model-counts'),matrix=$('lab-theory-matrix');
@@ -638,11 +643,12 @@ function renderPolicy(d){
  oldMatrixHeader??=matrix.tHead.innerHTML;
  oldMatrixLabels??=[...matrix.querySelectorAll('.lab-matrix-role-cell')].map(e=>e.textContent);
  modelCounts.classList.toggle('lab-cycle-coevolution',coevolution);
+ modelCounts.classList.toggle('lab-cycle-rotation',rotation);
  if(coevolution){
-  const cards=[['継承36理論',stablePolicy?'安定性モデルを維持':'高評価・安定性モデルを維持','3モデル × 12ルール'],[stablePolicy?'独自36理論':'進化36理論','独自性モデルを維持','3モデル × 12ルール'],['育成60理論','新興系統を改良','5モデル × 12ルール'],['探索12理論','新規・派生モデルを生成','1モデル × 12ルール']];
+  const cards=rotation?[['継承36理論','安定性モデルを維持','3モデル × 12ルール'],['独自24理論','独自性モデルを維持','2モデル × 12ルール'],['進化12理論','当番の支配下モデルを改良','1モデル × 12ルール'],['育成60理論','新興系統を改良','5モデル × 12ルール'],['探索12理論','完全新規モデルを生成','1モデル × 12ルール']]:[['継承36理論',stablePolicy?'安定性モデルを維持':'高評価・安定性モデルを維持','3モデル × 12ルール'],[stablePolicy?'独自36理論':'進化36理論','独自性モデルを維持','3モデル × 12ルール'],['育成60理論','新興系統を改良','5モデル × 12ルール'],['探索12理論','新規・派生モデルを生成','1モデル × 12ルール']];
   modelCounts.replaceChildren(...cards.map(([title,desc,count])=>{const box=node('div',null,'lab-policy-block');box.dataset.cycle='current';const span=node('span');span.append(document.createTextNode(desc),node('br'),document.createTextNode(count));box.append(node('strong',title,'lab-cycle-count'),span);return box;}));
   const top=node('tr');
-  for(const [label,colspan,group] of [['ルール',1],['継承',3,'maintain'],[stablePolicy?'独自':'進化',3,'improve'],['育成',5,'cultivate'],['探索',1,'explore']]){
+  for(const [label,colspan,group] of [['ルール',1],['継承',3,'maintain'],[stablePolicy?'独自':'進化',rotation?2:3,'improve'],...(rotation?[['進化',1,'evolution']]:[]),['育成',5,'cultivate'],['探索',1,'explore']]){
    const th=node('th',label);th.colSpan=colspan;th.scope=colspan>1?'colgroup':'col';if(group)th.dataset.modelGroup=group;top.append(th);
   }
   matrix.tHead.replaceChildren(top);
@@ -660,6 +666,7 @@ function renderPolicy(d){
  $('lab-policy-cultivation-coevolution').hidden=!coevolution;
  $('lab-policy-history-coevolution').hidden=!actualCoevolution;
  $('lab-policy-history-stability').hidden=!actualStable;
+ $('lab-policy-history-evolution').hidden=!rotation;
  $('lab-policy-high-label').hidden=stablePolicy; $('lab-policy-high-desc').hidden=stablePolicy;
  $('lab-history-originality-heading').textContent=actualStable?'独自中央値':'進化中央値';
  for(const el of document.querySelectorAll('[data-single-text]')){
@@ -715,6 +722,15 @@ function renderPolicy(d){
     $(id).replaceChildren(node('strong',heading),document.createTextNode(' '+body));
   }
  }
+ if(rotation){
+  detail.replaceChildren(document.createTextNode('継承3・独自2・進化1'),node('br'),document.createTextNode('固有6・共通6ルール'));
+  $('lab-policy-parent-selection').textContent='進化モデルは当番の継承・独自モデルと安定評価で直接対決し、厳密に上回れば入れ替わる。同点は現モデルを維持し、敗者は引退する。対決後の支配下5モデルと育成当番1モデルから、安定評価上位3モデルを継承、続いて安定評価×独自率で独自2モデルを逐次選出する。判定評価は選定に用いない。';
+  $('lab-policy-model-originality').textContent=$('lab-policy-model-originality').textContent.replace('独自の3枠','独自の2枠');
+  for(const [id,heading,body] of [['lab-policy-model-generation-stability','モデルの生成','継承3・独自2モデルは構造を維持する。進化1モデルは継承1・継承2・継承3・独自1・独自2の順で当番モデルを改良する。育成5モデルはそれぞれ前回の系統を改良し、探索1モデルは完全新規生成する。'],['lab-policy-cultivation-stability','育成モデルの入替','進化と育成当番A～Eは同じ5ラウンド周期とする。支配下選考の選外1モデルと探索1モデルを安定評価で比較し、探索が厳密に上回れば探索を、同点以下なら選外モデルを当番育成枠に編入する。敗者は引退し、他の4枠は継続する。']]){
+   $(id).replaceChildren(node('strong',heading),document.createTextNode(' '+body));
+  }
+ }
+ $('lab-policy-numbering-stability').replaceChildren(node('strong','理論番号'),document.createTextNode(rotation?'継承1～36、独自37～60、進化61～72、育成73～132、探索133～144。':'継承1～36、独自37～72、育成73～132、探索133～144。育成の空き枠は探索に使用する。'));
  $('lab-policy-model-generation-stability').hidden=!stablePolicy;
  $('lab-policy-model-generation-coevolution').hidden=!coevolution||stablePolicy;
  $('lab-policy-cultivation-stability').hidden=!stablePolicy;

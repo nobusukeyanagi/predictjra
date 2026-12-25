@@ -9,7 +9,7 @@ import math
 
 from . import renewal_coevolution as policy
 from .renewal_generation import model_id, theory_id, initial_rule
-from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START, coevolution_layout, COEVOLUTION_LAYOUTS
+from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START, EVOLUTION_START, coevolution_layout, COEVOLUTION_LAYOUTS
 from .renewal_rule_policy import rule_id, model_originality, sample_races
 
 VERSION = "renewal-coevolution-layout-v1"
@@ -18,8 +18,9 @@ VERSION = "renewal-coevolution-layout-v1"
 def build_layout(n, models, banks):
     if n < policy.START:
         raise ValueError("invalid coevolution round")
-    expected = [(role, i) for role in ROLES for i in range(policy.PARENT_COUNTS[role])]
-    if [(m["role"], m["parentSlot"]) for m in models[:6]] != expected:
+    expected = [(role, i) for role in ROLES for i in range(policy.parent_counts(n)[role])]
+    retained_count=len(expected)
+    if [(m["role"], m["parentSlot"]) for m in models[:retained_count]] != expected:
         raise ValueError("invalid retained order")
     if n>TURNOVER_BOUNDARY_START and (any(m['group']!='cultivate' for m in models[6:11]) or models[11]['origin']!='new'):
         raise ValueError('turnover requires five cultivation models and new explorer')
@@ -27,9 +28,13 @@ def build_layout(n, models, banks):
     for i, m in enumerate(models):
         if model_id(m["model"]) != m["modelIdentity"]:
             raise ValueError("model identity mismatch")
-        if i < 6:
+        if i < retained_count:
             if m["group"] != "maintain" or m["origin"] != "retained" or not m["parentId"]:
                 raise ValueError("invalid retained model")
+        elif i==5 and n>=EVOLUTION_START:
+            from .renewal_cultivation import evolution_duty
+            if (m["group"],m["role"],m["origin"],m["parentSlot"])!=("improve","evolution","evolution",evolution_duty(n)) or not m["parentId"]:
+                raise ValueError("invalid scheduled evolution")
         elif i < 11:
             if m["group"] == "cultivate":
                 if m["role"] != policy.CULTIVATION_ROLES[i-6] or m["origin"] != "cultivation" or not m["parentId"]:
@@ -56,7 +61,7 @@ def build_layout(n, models, banks):
 
 
 def make_tasks(layout, parents):
-    retained = policy.validate_parents(parents)
+    retained = policy.validate_parents(parents,layout["round"])
     tasks = {m["modelIdentity"]: {"model": deepcopy(m["model"]), "theories": deepcopy(m["theories"]),
                                   "candidate": True} for m in layout["models"]}
     refs = {}
@@ -67,7 +72,12 @@ def make_tasks(layout, parents):
             if layout["round"]<STABILITY_POLICY_START and t not in {x["id"] for x in tasks[mid]["theories"]}:
                 raise ValueError("retained source rule absent")
             refs[mid] = {"id": p["id"], "theory": t}
-    if retained != {m["modelIdentity"] for m in layout["models"][:6]}:
+    if layout["round"]>=EVOLUTION_START:
+        from .renewal_cultivation import evolution_duty
+        parent=[p for role in ROLES for p in parents[role]][evolution_duty(layout["round"])]
+        if layout["models"][5]["parentId"]!=parent["id"]:
+            raise ValueError("evolution must derive from its scheduled incumbent")
+    if retained != {m["modelIdentity"] for m in layout["models"][:len(retained)]}:
         raise ValueError("retained task mismatch")
     return tasks, refs
 
@@ -277,11 +287,18 @@ def make_payload(n, parents, *, previous, previous_plan, rule_state, source_comm
         retired=deepcopy(retired)
         retired['A']=[r for r in retired['A'] if r['retiredAt']!=n-1]
         retired['A'].append({'retiredAt':n-1,'role':loser['role'],'parent':deepcopy(loser)})
+    elif n==EVOLUTION_START:
+        from .renewal_cultivation import evolution_cutover
+        if parents!=previous["parents"]:raise ValueError("wrong evolution cutover parents")
+        parents,cultivation,loser=evolution_cutover(parents,rows)
+        retired=deepcopy(retired)
+        retired["A"].append({"retiredAt":n-1,"role":loser["role"],"parent":deepcopy(loser)})
     else:
-        policy.validate_parents(parents)
+        policy.validate_parents(parents,n)
         if parents != previous["parents"]:
             raise ValueError("parents must come from confirmed preceding boundary")
-    cultivation = policy.next_cultivation(n,parents,rows)
+    if n!=EVOLUTION_START:
+        cultivation = policy.next_cultivation(n,parents,rows)
     models = policy.generate_models(n,parents,cultivation,seen_models=seen_models)
     novelty = Novelty(models,source_commit,raw_commit,root,cache,strict_common=True) if n>=STABILITY_POLICY_START else Novelty(models,source_commit,raw_commit,root,cache)
     if n>=STABILITY_POLICY_START:novelty.prime_samples()

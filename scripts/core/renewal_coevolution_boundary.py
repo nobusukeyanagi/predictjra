@@ -12,7 +12,7 @@ from statistics import fmean
 from . import renewal_coevolution as policy
 from .renewal_coevolution_plan import VERSION as LAYOUT_VERSION, validate_payload
 from .renewal_generation import model_id
-from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START
+from .renewal_layout import fingerprint, RESEARCH_YEARS, ROLES, STABILITY_POLICY_START, TURNOVER_BOUNDARY_START, EVOLUTION_START
 from .renewal_boundary import evaluate_record, validate_record
 from .renewal_rule_boundary_v2 import VERSION, validate_inputs
 from .renewal_rule_policy import model_originality, fraction
@@ -36,12 +36,16 @@ def compatibility_rules(entries, bank, *, stable=False):
 
 
 def retired_models(plan, entries, parents):
-    retained=policy.validate_parents(parents)
+    retained=policy.validate_parents(parents,plan["round"])
     lookup={e["id"]:e for e in entries}
     retired=deepcopy(plan["retired"])
     if plan["round"]>TURNOVER_BOUNDARY_START:
         from .renewal_cultivation import turnover_result
         _,loser=turnover_result(plan["round"],parents,entries)
+        if plan["round"]>=EVOLUTION_START:
+            from .renewal_cultivation import evolution_duel
+            _,duel_loser=evolution_duel(plan["round"],entries)
+            retired["A"].append({"retiredAt":plan["round"],"role":duel_loser["role"],"parent":deepcopy(duel_loser)})
         retired["A"].append({"retiredAt":plan["round"],"role":loser["role"],"parent":deepcopy(loser)})
         return retired
     for role in ROLES:

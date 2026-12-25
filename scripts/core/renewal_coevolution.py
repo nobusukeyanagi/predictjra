@@ -11,11 +11,14 @@ from statistics import fmean
 
 from .renewal_generation import (ATTEMPTS, FAMILIES, changed_paths, explore_model,
                                  model_id, mutate_model, structure, theory_id)
-from .renewal_layout import CULTIVATION_ROLES, ROLES, STABILITY_POLICY_START, RULE_ORDER_START, TURNOVER_BOUNDARY_START
+from .renewal_layout import CULTIVATION_ROLES, ROLES, STABILITY_POLICY_START, RULE_ORDER_START, TURNOVER_BOUNDARY_START, EVOLUTION_START
 from .renewal_rule_policy import canonical_rule, explore, mutate, rule_id
 
 START = 601
 PARENT_COUNTS = {"score": 1, "stability": 2, "expansion": 3}
+
+def parent_counts(round_no):
+    return {**PARENT_COUNTS,"expansion":2} if round_no is not None and round_no>=EVOLUTION_START else PARENT_COUNTS
 RULE_SLOTS = (
     ("maintain", "1", "local"),
     *[("improve", str(i), "local" if i <= 3 else "common") for i in range(1, 6)],
@@ -84,7 +87,7 @@ def select_retained(rows, diversity, *, stable=False, boundary_round=None):
         from .renewal_cultivation import turnover_candidates
         allowed=turnover_candidates(boundary_round,rows)
         remaining=[r for r in remaining if r['modelId'] in allowed]
-        if len(remaining)!=7:raise ValueError('invalid seven-model selection')
+        if len(remaining)!=sum(parent_counts(boundary_round).values())+1:raise ValueError('invalid turnover selection')
     selected = []
     parents = {role: [] for role in ROLES}
     def quality(row, role):
@@ -101,7 +104,7 @@ def select_retained(rows, diversity, *, stable=False, boundary_round=None):
         if not math.isfinite(metric):
             raise ValueError("invalid selection metric")
         return (-metric, -score, row["id"])
-    for role, count in PARENT_COUNTS.items():
+    for role, count in parent_counts(boundary_round).items():
         for _ in range(count):
             row = min(remaining, key=lambda r: quality(r, role))
             remaining.remove(row)
@@ -110,11 +113,12 @@ def select_retained(rows, diversity, *, stable=False, boundary_round=None):
     return parents
 
 
-def validate_parents(parents):
-    if set(parents) != set(PARENT_COUNTS) or any(len(parents[r]) != n for r,n in PARENT_COUNTS.items()):
-        raise ValueError("expected 1:2:3 retained parents")
+def validate_parents(parents, round_no=None):
+    counts=parent_counts(round_no)
+    if set(parents) != set(counts) or any(len(parents[r]) != n for r,n in counts.items()):
+        raise ValueError("invalid retained parent counts")
     ids = [model_id(p) for role in ROLES for p in parents[role]]
-    if len(set(ids)) != 6:
+    if len(set(ids)) != sum(counts.values()):
         raise ValueError("duplicate retained parent")
     return set(ids)
 
@@ -126,7 +130,7 @@ def next_cultivation(round_no, parents, rows):
     A slot without a prior explorer is an extra exploration in the next
     round, not a fictitious proven cultivation source.
     """
-    validate_parents(parents)
+    validate_parents(parents,round_no)
     histories(rows)
     from .renewal_cultivation import coevolution_sources
     if round_no>TURNOVER_BOUNDARY_START:
@@ -176,7 +180,7 @@ def generate_models(round_no, parents, cultivation, *, seen_models=()):
     """
     if round_no < START or not set(cultivation) <= set(CULTIVATION_ROLES):
         raise ValueError("invalid coevolution generation")
-    occupied = validate_parents(parents)
+    occupied = validate_parents(parents,round_no)
     if round_no>TURNOVER_BOUNDARY_START and set(cultivation)!=set(CULTIVATION_ROLES):
         raise ValueError('five cultivation slots required')
     sources = list(cultivation.values())
@@ -243,6 +247,11 @@ def generate_models(round_no, parents, cultivation, *, seen_models=()):
     for role in ROLES:
         for i, parent in enumerate(parents[role]):
             record("maintain", role, parent, parent, "retained", i)
+    if round_no>=EVOLUTION_START:
+        from .renewal_cultivation import evolution_duty
+        duty=evolution_duty(round_no)
+        parent=retained[duty]
+        record("improve","evolution",unique(parent,round_no*100003+2519),parent,"evolution",duty)
     def explore_slot(role, seed):
         origin = 'new' if round_no>TURNOVER_BOUNDARY_START else choose_exploration(seed)
         pool = retained if origin == "retained" else sources if origin == "cultivation" else []

@@ -84,7 +84,7 @@ def prepare():
                     raise ValueError("coevolution not enabled")
                 if n>601:
                     from core.renewal_coevolution import validate_parents
-                    validate_parents(args["parents"])
+                    validate_parents(args["parents"],n-1)
                 args["previous_plan"]=Session(directory(n-1)).plan
             elif start is not None and n>=start:
                 from core.renewal_operational_v2 import single_inputs

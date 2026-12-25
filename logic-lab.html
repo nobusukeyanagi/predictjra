@@ -11,8 +11,8 @@
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
 <title>YANAGI SYSTEM FOR JRA</title>
 <link rel="stylesheet" href="./styles.css?v=20261215-footer-center">
-<link rel="stylesheet" href="./logic-lab.css?v=parent-history-compact-axis">
-<script src="./logic-lab.js?v=parent-history-wider-rounds" defer></script>
+<link rel="stylesheet" href="./logic-lab.css?v=evolution-728">
+<script src="./logic-lab.js?v=evolution-728" defer></script>
 </head>
 <body>
 <main class="page-shell lab-shell">
@@ -189,7 +189,7 @@
 <dt>固有探索3ルール</dt><dd>モデルの構造を考慮しながら新規生成する。</dd>
 </dl>
 <p>完全新規モデルの固有進化は、前回共通ルールの安定評価上位3ルールを生成元とする。新しいルールの設定が前回と重複しないこと、同じモデル内で予想が完全一致しないことを確認する。各年10%の抽出レースで差を確認し、差がない場合は全研究レースで確認する。</p>
-<p><strong>理論番号</strong>継承1～36、独自37～72、育成73～132、探索133～144。育成の空き枠は探索に使用する。</p>
+<p id="lab-policy-numbering-stability"><strong>理論番号</strong>継承1～36、独自37～72、育成73～132、探索133～144。育成の空き枠は探索に使用する。</p>
 </div>
 <div class="lab-scroll lab-theory-matrix-wrap">
 <table class="lab-theory-matrix" id="lab-theory-matrix" aria-label="12モデルと12ルールの組合せによる144理論の番号">
@@ -328,6 +328,9 @@ R601をAとする5ラウンド周期で毎回1枠と探索モデルの最高研�
 継承3（高評価1・安定性2）、進化3（独自性）、育成5・探索1を基本とし、各モデルに固有7ルール・共通5ルールを組み合わせる144理論体制とした。<span class="lab-history-effect">有望なモデルの継続的な改良とモデルに応じたルールの発展を両立し、研究評価と多様性を高めることを期待した。</span></p>
 <p id="lab-policy-history-stability" data-policy-round="606" hidden><strong>R606　安定評価を中心とする選定・固有共通ルールの再編</strong>
 継承3モデルを安定評価で選出し、独自3モデルを安定評価×独自率で逐次選出する。固有6・共通6ルールを毎回生成する方式とした。<span class="lab-history-effect">研究期間内での安定性を重視し、特定年への過度な偏りを抑えながら改良・探索を続けることを期待した。</span></p>
+
+<p id="lab-policy-history-evolution" data-policy-round="728" hidden><strong>R728　支配下モデルの進化枠を新設</strong>
+継承3・独自2・進化1・育成5・探索1の計12モデルとした。進化の対決当番と育成A～Eの周期を揃え、進化は当番の支配下モデルとの対決を経て支配下選考に参加する。<span class="lab-history-effect">支配下モデルの継続的な改良機会を確保しながら、新規系統の探索を続けることを期待した。</span></p>
 
 </section>
 </div>

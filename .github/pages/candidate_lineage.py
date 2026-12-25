@@ -6,7 +6,7 @@ from core.renewal_layout import GROUPS,ROLES,heat_for_round,fingerprint,model_co
 from core.renewal_cultivation import cultivation_sources as fixed_sources,coevolution_sources,turnover_result
 from public_identifiers import theory_label
 from parent_rule_display import cultivation_sources,COEVOLUTION_LAYOUT
-from core.renewal_layout import COEVOLUTION_LAYOUTS,STABILITY_LAYOUT,TURNOVER_BOUNDARY_START,coevolution_rule_label
+from core.renewal_layout import COEVOLUTION_LAYOUTS,STABILITY_LAYOUT,TURNOVER_BOUNDARY_START,EVOLUTION_START,coevolution_rule_label
 from core.renewal_rule_public_v2 import candidate_slots
 from build_lab_dashboard import theory_numbers, category_check_medians
 
@@ -34,9 +34,14 @@ def coevolution_meta(plan,public,previous,previous_public):
         raise ValueError("wrong preceding boundary")
     retained={p["id"] for group in plan["parents"].values() for p in group}
     turnover=n>TURNOVER_BOUNDARY_START
-    choices=(turnover_result(n-1,plan["parents"],previous["ranked"])[0]
-             if turnover else coevolution_sources(n,plan["parents"],previous["ranked"]))
-    if turnover and ([m["group"] for m in layout["models"]]!=["maintain"]*6+["cultivate"]*5+["explore"]
+    if n==EVOLUTION_START:
+        from core.renewal_cultivation import evolution_cutover
+        expected_parents,choices,_=evolution_cutover(previous["parents"],previous["ranked"])
+        if plan["parents"]!=expected_parents:raise ValueError("wrong cutover retained parents")
+    else:
+        choices=(turnover_result(n-1,plan["parents"],previous["ranked"])[0]
+                 if turnover else coevolution_sources(n,plan["parents"],previous["ranked"]))
+    if turnover and ([m["group"] for m in layout["models"]]!=(["maintain"]*5+["improve"] if n>=EVOLUTION_START else ["maintain"]*6)+["cultivate"]*5+["explore"]
                      or [m["role"] for m in layout["models"][6:11]]!=list(choices)):
         raise ValueError("invalid turnover model allocation")
     cultivated={r["id"] for r in choices.values()}
@@ -48,6 +53,12 @@ def coevolution_meta(plan,public,previous,previous_public):
         if group=="maintain":
             if origin!="retained" or pid!=plan["parents"][role][m["parentSlot"]]["id"]:
                 raise ValueError("wrong retained source")
+        elif group=="improve" and n>=EVOLUTION_START:
+            from core.renewal_cultivation import evolution_duty
+            duty=evolution_duty(n)
+            source=[p for r in ROLES for p in plan["parents"][r]][duty]
+            if origin!="evolution" or role!="evolution" or m["parentSlot"]!=duty or pid!=source["id"]:
+                raise ValueError("wrong scheduled evolution source")
         elif group=="cultivate":
             if origin!="cultivation" or role not in choices or pid!=choices[role]["id"]:
                 raise ValueError("wrong cultivation source")
@@ -81,10 +92,11 @@ def display_history_medians(data,store):
         public=read(folder/"plan.json")
         slots=candidate_slots(public)
         report=read(folder/"report.json")
-        categories={key:("improve" if slot["modelGroup"]=="maintain" and slot["modelRole"]=="expansion" else slot["modelGroup"])
+        categories={key:("improve" if slot["modelGroup"]=="maintain" and slot["modelRole"]=="expansion" else "evolution" if slot["modelRole"]=="evolution" and n>=EVOLUTION_START else slot["modelGroup"])
                     for key,slot in slots.items()}
-        counts={key:list(categories.values()).count(key) for key in ("maintain","improve","cultivate","explore")}
-        if counts["maintain"]!=36 or counts["improve"]!=36 or len(categories)!=144:
+        groups=("maintain","improve","cultivate","explore","evolution") if n>=EVOLUTION_START else ("maintain","improve","cultivate","explore")
+        counts={key:list(categories.values()).count(key) for key in groups}
+        if counts["maintain"]!=36 or counts["improve"]!=(24 if n>=EVOLUTION_START else 36) or (n>=EVOLUTION_START and counts["evolution"]!=12) or len(categories)!=144:
             raise ValueError("invalid coevolution display categories")
         display_report={**report,"ranked":[{**row,"category":categories[row["id"]]} for row in report["ranked"]]}
         h["displayCategoryCheckMedians"]=category_check_medians(display_report,{**public,"categoryCounts":counts,"categories":categories})

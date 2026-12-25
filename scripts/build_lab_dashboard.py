@@ -302,7 +302,7 @@ def round_timing(state, number, current_plan, current_round, history_durations=N
     return result
 
 
-from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START, RULE_ORDER_START, TURNOVER_BOUNDARY_START
+from core.renewal_layout import COEVOLUTION_LAYOUT, COEVOLUTION_LAYOUTS, STABILITY_LAYOUT, STABILITY_POLICY_START, RULE_ORDER_START, TURNOVER_BOUNDARY_START, EVOLUTION_START
 
 def previous_models(boundary,parents,choices,numbers,*,stable=False,pending=False):
     """Exact prior-round representatives, in immutable model-slot order.
@@ -569,6 +569,12 @@ def build():
             if active_plan["layout"]["version"] not in COEVOLUTION_LAYOUTS:
                 raise ValueError("coevolution cannot revert")
             p=active_plan["parents"]
+        rotation=current>=EVOLUTION_START and coevolution
+        if rotation and current==EVOLUTION_START:
+            from core.renewal_cultivation import evolution_cutover
+            migrated,cutover_choices,_=evolution_cutover(boundary["parents"],boundary["ranked"])
+            if active_plan is not None and p!=migrated:raise ValueError("invalid public evolution cutover")
+            p=migrated
         single_start=readiness.get("renewalSingleHeatStartRound")
         single=type(single_start) is int and current>=single_start
         if single:
@@ -577,7 +583,7 @@ def build():
                 if current!=single_start or rule_state["heats"]["A"]["round"]!=279:raise ValueError("invalid public migration boundary")
                 p={role:[p[role][0]] for role in ROLES}
                 rule_state={**rule_state,"heats":{"A":rule_state["heats"]["A"]}}
-            expected={"score":1,"stability":2,"expansion":3} if coevolution else dict.fromkeys(ROLES,1)
+            expected={"score":1,"stability":2,"expansion":2 if rotation else 3} if coevolution else dict.fromkeys(ROLES,1)
             if set(rule_state["heats"])!={"A"} or any(len(p[r])!=expected[r] for r in ROLES):raise ValueError("invalid public single-lineage state")
             public_heat_rounds={"A":{"round":active if active is not None else rule_state["heats"]["A"]["round"],"active":active is not None}}
         else:
@@ -594,8 +600,9 @@ def build():
                 transition_pending=current==TURNOVER_BOUNDARY_START+1 and active_plan is None
                 if current>TURNOVER_BOUNDARY_START:
                     from core.renewal_cultivation import turnover_result
-                    choices={} if transition_pending else turnover_result(current-1,p,boundary["ranked"])[0]
+                    choices={} if transition_pending else cutover_choices if rotation and current==EVOLUTION_START else turnover_result(current-1,p,boundary["ranked"])[0]
                     renewal["turnoverBoundaryStart"]=TURNOVER_BOUNDARY_START
+                    if rotation:renewal["evolutionStart"]=EVOLUTION_START
                     renewal["selectionTransitionPending"]=transition_pending
                 else:
                     choices=coevolution_sources(current,p,boundary["ranked"],stable=stable_policy)
@@ -647,8 +654,8 @@ def build():
             if not coevolution:renewal["parentRules"]=public_parent_rules(rule_state,rule_metrics)
             if current>=CULTIVATION_START:
                 n_cult=5 if renewal.get("selectionTransitionPending") else len(choices)
-                parent_plan={**parent_plan,"categorySize":72 if coevolution else 36,"groupSize":12,
-                             "categoryCounts":{"maintain":72 if coevolution else 36,"improve":0 if coevolution else 36,"cultivate":12*n_cult,"explore":12*(6-n_cult)}}
+                parent_plan={**parent_plan,"categorySize":60 if rotation else 72 if coevolution else 36,"groupSize":12,
+                             "categoryCounts":{"maintain":60 if rotation else 72 if coevolution else 36,"improve":12 if rotation else 0 if coevolution else 36,"cultivate":12*n_cult,"explore":12*(6-n_cult)}}
             if not coevolution and renewal.get("allocationStart") is not None and current>=renewal["allocationStart"]:
                 selection=rule_metrics["A"]
                 bank=rule_state["heats"]["A"]["previousBank"]

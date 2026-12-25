@@ -17,8 +17,7 @@ def parent_shape(boundary):
     from .renewal_layout import COEVOLUTION_LAYOUTS, STABILITY_POLICY_START
     if boundary.get("layoutVersion") in COEVOLUTION_LAYOUTS:
         from .renewal_coevolution import validate_parents
-        validate_parents(boundary["parents"])
-        return True,6
+        return True,len(validate_parents(boundary["parents"],boundary["round"]))
     count=parent_slot_count(boundary["parents"])
     return count==1,3*count
 

@@ -1,5 +1,5 @@
 """R366+ fixed cultivation lineages, selected only on research evidence."""
-from .renewal_layout import CULTIVATION_START, CULTIVATION_ROLES, model_count, ROLES
+from .renewal_layout import CULTIVATION_START, CULTIVATION_ROLES, model_count, ROLES, EVOLUTION_START
 
 def cultivation_sources(round_no, parents, boundary):
     """Return next sources by stable A–E slot; absent slots become explorers.
@@ -100,7 +100,8 @@ def turnover_models(boundary_round, rows):
     if set(by_slot)!=set(range(12)) or len({r["modelId"] for r in by_slot.values()})!=12:
         raise ValueError("incomplete turnover models")
     models=[by_slot[i] for i in range(12)]
-    if any(r["group"]!="maintain" for r in models[:6]) or models[11]["group"]!="explore":
+    retained=5 if boundary_round>=EVOLUTION_START else 6
+    if any(r["group"]!="maintain" for r in models[:retained]) or models[11]["group"]!="explore" or (retained==5 and (models[5]["group"],models[5]["role"])!=("improve","evolution")):
         raise ValueError("invalid turnover group order")
     for i,r in enumerate(models[6:11]):
         if r["group"]!="cultivate" or r["role"]!=CULTIVATION_ROLES[i]:
@@ -109,9 +110,24 @@ def turnover_models(boundary_round, rows):
     return models
 
 
+def evolution_duty(round_no):
+    return (round_no-601)%5
+
+
+def evolution_duel(boundary_round, rows):
+    """A challenger competes with its scheduled incumbent only; ties protect it."""
+    if boundary_round<EVOLUTION_START:raise ValueError("evolution not active")
+    models=turnover_models(boundary_round,rows)
+    incumbent,challenger=models[evolution_duty(boundary_round)],models[5]
+    return (challenger,incumbent) if challenger["stability"]>incumbent["stability"] else (incumbent,challenger)
+
+
 def turnover_candidates(boundary_round, rows):
     models=turnover_models(boundary_round,rows)
     duty=(boundary_round-601)%5
+    if boundary_round>=EVOLUTION_START:
+        _,loser=evolution_duel(boundary_round,rows)
+        return {r["modelId"] for r in models[:6]+[models[6+duty]] if r["modelId"]!=loser["modelId"]}
     return {r["modelId"] for r in models[:6]+[models[6+duty]]}
 
 
@@ -123,13 +139,41 @@ def turnover_result(boundary_round, parents, rows):
     duty=(boundary_round-601)%5
     allowed=turnover_candidates(boundary_round,rows)
     occupied={r["modelId"] for group in parents.values() for r in group}
-    if len(occupied)!=6 or not occupied<=allowed:
+    retained=5 if boundary_round>=EVOLUTION_START else 6
+    if len(occupied)!=retained or not occupied<=allowed:
         raise ValueError("invalid turnover parent selection")
     challenger=models[11]
     leftover=next(r for r in models if r["modelId"] in allowed-occupied)
     winner,loser=(challenger,leftover) if challenger["stability"]>leftover["stability"] else (leftover,challenger)
     choices={slot:(winner if i==duty else models[6+i]) for i,slot in enumerate(CULTIVATION_ROLES)}
     chosen={r["modelId"] for r in choices.values()}
-    if len(chosen)!=5 or occupied&chosen or len(occupied|chosen)!=11 or loser["modelId"] in occupied|chosen:
+    if len(chosen)!=5 or occupied&chosen or len(occupied|chosen)!=retained+5 or loser["modelId"] in occupied|chosen:
         raise ValueError("invalid turnover allocation")
     return choices,loser
+
+
+
+def evolution_cutover(parents, rows):
+    """R727 remains sealed under the old rules. Retain its first five selected
+    parents; give the removed third originality model one cultivation duel
+    against the already-selected duty source, with ties protecting that source.
+    """
+    from copy import deepcopy
+    if {r:len(parents[r]) for r in ROLES}!={"score":1,"stability":2,"expansion":3}:
+        raise ValueError("invalid cutover parents")
+    previous=EVOLUTION_START-1
+    choices,_=turnover_result(previous,parents,rows)
+    next_parents=deepcopy(parents)
+    removed=next_parents["expansion"].pop()
+    slot=CULTIVATION_ROLES[evolution_duty(previous)]
+    incumbent=choices[slot]
+    if removed["stability"]>incumbent["stability"]:
+        choices[slot]=removed
+        loser=incumbent
+    else:
+        loser=removed
+    occupied={p["modelId"] for group in next_parents.values() for p in group}
+    selected={p["modelId"] for p in choices.values()}
+    if len(occupied)!=5 or len(selected)!=5 or occupied&selected or loser["modelId"] in occupied|selected:
+        raise ValueError("invalid evolution cutover")
+    return next_parents,choices,loser

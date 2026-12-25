@@ -140,6 +140,6 @@ def next_inputs(round_no,previous):
         raise ValueError("wrong v2 next round")
     if previous.get("layoutVersion") in COEVOLUTION_LAYOUTS:
         from .renewal_coevolution import validate_parents
-        validate_parents(previous["parents"])
+        validate_parents(previous["parents"],previous["round"])
     return {"parents":deepcopy(previous["parents"]),"retired":deepcopy(previous["retired"]),
             "rule_state":deepcopy(state)}

@@ -155,7 +155,8 @@ def parent_history(trace,last):
                 group=m["group"]
                 if group=="maintain" and m["role"]=="expansion":
                     group="improve"
-                if group not in ("maintain","improve","cultivate","explore"):
+                if group=="improve" and m["role"]=="evolution":group="evolution"
+                if group not in ("maintain","improve","cultivate","explore","evolution"):
                     raise ValueError("unknown parent history group")
                 row={"group":group,"sourceSlot":None,"sourceTheoryNumber":None,"new":m["parent"] is None}
                 if previous is not None and m["parent"] in previous["by_id"]:
