@@ -62,7 +62,19 @@ const RESEARCH_CATEGORY_LABELS=Object.fromEntries(ALL_RESEARCH_GROUPS.map(([key,
 const RESEARCH_CATEGORY_COLORS=Object.fromEntries(ALL_RESEARCH_GROUPS.map(([key,,color])=>[key,color]));
 const displayModelGroup=c=>{const key=c.modelGroup||c.category;return key==='improve'&&c.modelRole==='evolution'?'evolution':c.ruleScope&&key==='maintain'&&c.modelRole==='expansion'?'improve':key;};
 const stableModel=c=>Number((c.theoryNumber||'').match(/^R(\d+)-/)?.[1])>=606;
-const modelLabel=c=>stableModel(c)&&displayModelGroup(c)==='improve'?'独自':RESEARCH_CATEGORY_LABELS[displayModelGroup(c)];
+// R601+ assigns twelve consecutive theory numbers to each physical model slot.
+// Keep graph categories unchanged; only the result table shows the slot label.
+const modelLabel=c=>{
+ const group=displayModelGroup(c),label=stableModel(c)&&group==='improve'?'独自':RESEARCH_CATEGORY_LABELS[group];
+ const match=(c.theoryNumber||'').match(/^R(\d+)-(\d+)$/);
+ if(!match||Number(match[1])<601)return label;
+ const number=Number(match[2]),slot=Math.floor((number-1)/12);
+ if(number<1||number>144)return label;
+ if(group==='maintain'&&slot<3)return label+(slot+1);
+ if(group==='improve'&&slot>=3&&slot<6)return label+(slot-2);
+ if(group==='cultivate'&&slot>=6&&slot<11)return label+'ABCDE'[slot-6];
+ return label;
+};
 const groupsFor=d=>{const rows=d?.comparison?.candidates||[];return rows.some(c=>c.ruleLabel||c.category==='cultivate')?DISPLAY_GROUPS.filter(([key])=>rows.some(c=>displayModelGroup(c)===key)).map(([key,label,color])=>[key,key==='improve'&&rows.some(stableModel)?'独自':label,color]):rows.some(c=>RENEWAL_GROUPS.some(([key])=>key===displayModelGroup(c)))?RENEWAL_GROUPS:RESEARCH_GROUPS;};
 let data=null,showAll=false,historyMode=0,busy=false,distributionMetric='research';
 function kpi(label,value){const div=node('div',null,'lab-kpi');div.append(node('span',label),node('strong',value));return div;}
@@ -423,7 +435,7 @@ function renderParentPools(d){
   ...(rotation?[['独自・進化',[...models.filter(e=>e.group==='maintain').slice(3,5),...evolution]]]:['coevolution','stability'].includes(d.renewal?.previousModelLayout)||models.filter(e=>e.group==='maintain').length===6?
    [[d.renewal?.previousModelLayout==='stability'?'独自':'進化',models.filter(e=>e.group==='maintain').slice(3,6)]]:
    [['進化',models.filter(e=>e.group==='improve')]]),
-  ['育成・探索',cultivation.slice(0,3)],
+  ['育成',cultivation.slice(0,3)],
   ['育成・探索',cultivation.slice(3,6)]
  ];
  for(const [kind,entries] of pools){
