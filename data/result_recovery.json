@@ -119,8 +119,14 @@
       "success": true,
       "unresolvedRaceIds": [],
       "error": ""
+    },
+    "2026-12-27": {
+      "lastAttempt": "2026-12-28T02:06:15+09:00",
+      "success": true,
+      "unresolvedRaceIds": [],
+      "error": ""
     }
   },
   "pendingDates": [],
-  "cutoff": "2026-12-26"
+  "cutoff": "2026-12-28"
 }
